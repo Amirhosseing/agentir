@@ -189,6 +189,40 @@ func TestCollectVerifyAnalyzeFlow(t *testing.T) {
 	}
 }
 
+func TestOCSFOutput(t *testing.T) {
+	dir := t.TempDir()
+	caseDir := filepath.Join(dir, "case")
+	collectDemo(t, caseDir)
+	code, out, errOut := runCLI(t, "analyze", caseDir, "--fail-on", "none", "--out", "ocsf")
+	if code != 0 {
+		t.Fatalf("ocsf code=%d stderr=%s", code, errOut)
+	}
+	var events []struct {
+		ClassUID int `json:"class_uid"`
+		Metadata struct {
+			Version string `json:"version"`
+			Product struct {
+				Name string `json:"name"`
+			} `json:"product"`
+		} `json:"metadata"`
+		Unmapped map[string]any `json:"unmapped"`
+	}
+	if err := json.Unmarshal([]byte(out), &events); err != nil {
+		t.Fatalf("invalid OCSF JSON: %v", err)
+	}
+	if len(events) != 26 {
+		t.Errorf("OCSF findings = %d, want 26", len(events))
+	}
+	for i, e := range events {
+		if e.ClassUID != 2004 || e.Metadata.Product.Name != "AgentIR" || e.Unmapped["rule_id"] == nil {
+			t.Fatalf("event %d invalid: %+v", i, e)
+		}
+	}
+	if code, _, _ := runCLI(t, "analyze", caseDir, "--fail-on", "none", "--out", "xml"); code != exitError {
+		t.Errorf("invalid out exit = %d", code)
+	}
+}
+
 func TestSignedManifestCLI(t *testing.T) {
 	dir := t.TempDir()
 	caseDir := filepath.Join(dir, "case")
@@ -338,7 +372,7 @@ func TestTamperAndUsageErrors(t *testing.T) {
 	if code, _, _ := runCLI(t, "nope"); code != exitError {
 		t.Errorf("unknown command exit = %d", code)
 	}
-	if code, out, _ := runCLI(t, "version"); code != 0 || !strings.Contains(out, "agentir 0.3.0") {
+	if code, out, _ := runCLI(t, "version"); code != 0 || !strings.Contains(out, "agentir 0.4.0") {
 		t.Errorf("version output = %q", out)
 	}
 	if code, out, _ := runCLI(t, "help"); code != 0 || !strings.Contains(out, "agentir collect") {

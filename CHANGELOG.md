@@ -7,8 +7,15 @@ All notable changes to AgentIR are documented here. The format follows [Keep a C
 ### Planned
 
 - Read-only Cursor `state.vscdb` parser and additional harness parsers (Copilot, OTel GenAI spans).
-- Signed custody logs and OCSF export/SIEM integrations.
+- Signed custody logs and SIEM integrations.
 - Case merge across machines, encryption at rest guidance, interactive HTML timeline filters.
+
+## [0.4.0] - 2026-12-17
+
+### Added
+
+- `agentir analyze --out ocsf`: OCSF 1.3 Detection Finding (`class_uid` 2004, category 2, activity Create, `type_uid` 200401) JSON array export of findings with severity mapping, deterministic finding UID, evidence data (summary, evidence, event/session IDs, agent), and `unmapped` fields for rule ID, tags, recommendation, source timestamp and case/signature metadata.
+- Report and CLI tests for OCSF output (26 findings on the demo case, class/metadata/rule mapping, deterministic ordering, invalid format handling).
 
 ## [0.3.0] - 2026-12-17
 
@@ -55,7 +62,8 @@ Initial alpha release.
 - Manifests can be signed with Ed25519 via `agentir sign`/`verify --public-key`; the custody log itself is not yet signed, and there is no encryption at rest.
 - Heuristic detections; absence of findings is not proof of benign activity.
 
-[Unreleased]: https://github.com/Amirhosseing/agentir/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Amirhosseing/agentir/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.1.0

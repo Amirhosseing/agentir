@@ -34,7 +34,7 @@ Findings: 26  (critical 8, high 15, medium 3, low 0)
 
 ## Project status
 
-**Alpha.** Offline collection, SHA-256 evidence vault, custody log, integrity verification, Ed25519 detached manifest signing, four harness parsers plus generic JSON/JSONL, 14 forensic detections, a reconstructed timeline, and text/JSON/JSONL/HTML/Markdown reports are implemented and tested.
+**Alpha (`v0.4.0`).** Offline collection, SHA-256 evidence vault, custody log, integrity verification, Ed25519 detached manifest signing, four harness parsers plus generic JSON/JSONL, 14 forensic detections, a reconstructed timeline, and text/JSON/JSONL/OCSF/HTML/Markdown reports are implemented and tested.
 
 Demo self-test (`agentir doctor`) on the synthetic case:
 
@@ -146,7 +146,7 @@ agentir analyze cases/laptop-01 --fail-on high --out html --output report.html
 - A single positional argument that is a case directory (contains `manifest.json`) is loaded through the verified case path.
 - Otherwise positional arguments are treated as raw files/directories (`.jsonl`, `.ndjson`, `.json`, `.log`, `.txt`) and analyzed directly without a vault.
 - `--format auto|claude|codex|opencode|gemini|generic` overrides auto-detection. For cases, harness hints from the manifest are used unless `--format` is set to a specific format.
-- `--out text|json|jsonl|html|markdown` (`ndjson` is an alias for `jsonl`); `--output/-o FILE`; `--no-timeline` omits timeline rows from the report (and makes `jsonl` output empty).
+- `--out text|json|jsonl|ocsf|html|markdown` (`ndjson` is an alias for `jsonl`); `--output/-o FILE`; `--no-timeline` omits timeline rows from the report (and makes `jsonl` output empty).
 - `--no-redact` disables secret redaction in report fields only. **Evidence originals in the vault are never changed.**
 - Exit codes: `0` success, `1` usage/runtime/integrity error, `2` findings met `--fail-on` (default `high`; use `--fail-on none` to always exit 0).
 
@@ -154,7 +154,8 @@ agentir analyze cases/laptop-01 --fail-on high --out html --output report.html
 
 - `text` report: case summary, warnings, findings (with IDs, event IDs, evidence, recommended next step, tags), then the chronological timeline.
 - `json` report: full machine-readable summary, case manifest, findings and redacted timeline events.
-- `jsonl` report: timeline export with one canonical, chronologically sorted, redacted/clipped event object per line for SIEM or timeline ingestion; findings remain in the `json`/`html`/`markdown` reports.
+- `jsonl` report: timeline export with one canonical, chronologically sorted, redacted/clipped event object per line for SIEM or timeline ingestion; findings remain in the `json`/`ocsf`/`html`/`markdown` reports.
+- `ocsf` report: OCSF 1.3 Detection Finding (`class_uid` 2004) JSON array of findings with severity IDs, evidence data (summary, evidence text, event/session IDs, agent) and an `unmapped` block for rule ID, tags, recommendation and case/signature metadata.
 - `html` report: self-contained dark report with severity counts, finding cards and timeline table; all untrusted fields are auto-escaped.
 - `markdown` report: summary tables, findings and timeline for tickets or PR comments.
 
@@ -288,7 +289,7 @@ agentir/
 
 - v0.4: Cursor `state.vscdb` reader (read-only SQLite), Copilot/other harness parsers, OTel GenAI span ingestion, signed custody logs.
 - v0.5: Windows event log and shell history artifact collection helpers; case merge across multiple machines; retention/encryption at rest for the evidence vault.
-- v0.6: OCSF/SIEM export, Sigma rule evaluation, YARA-lite content matching, interactive HTML timeline filters.
+- v0.6: SIEM integrations, Sigma rule evaluation, YARA-lite content matching, interactive HTML timeline filters.
 - Later: live response collectors over SSH/Velociraptor-style agents, memory/context snapshot reconstruction.
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes.
