@@ -56,6 +56,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitOK
 	case "collect":
 		return cmdCollect(rest, stdout, stderr)
+	case "keygen":
+		return cmdKeygen(rest, stdout, stderr)
+	case "sign":
+		return cmdSign(rest, stdout, stderr)
 	case "verify":
 		return cmdVerify(rest, stdout, stderr)
 	case "analyze":
@@ -79,7 +83,9 @@ Usage:
 
 Commands:
   collect     Read-only collect agent artifacts into a hashed evidence case
-  verify      Verify evidence SHA-256 hashes and flag unlisted files
+  keygen      Generate an Ed25519 key pair for signing case manifests
+  sign        Sign a case manifest.json with an Ed25519 private key
+  verify      Verify evidence SHA-256 hashes, flag unlisted files and optionally verify a manifest signature
   analyze     Reconstruct a timeline, run detections and render a report
   detections  List built-in forensic detection rules
   doctor      Run an end-to-end self-test against the synthetic demo case
@@ -95,6 +101,12 @@ Examples:
   # Verify integrity, then analyze a verified case (auto-verifies case dirs)
   agentir verify cases/laptop-01
   agentir analyze cases/laptop-01 --out html --output report.html --fail-on high
+
+  # Sign a manifest and verify/analyze with a pinned public key
+  agentir keygen --private agentir-private.pem --public agentir-public.pem
+  agentir sign cases/laptop-01 --key agentir-private.pem
+  agentir verify cases/laptop-01 --public-key agentir-public.pem
+  agentir analyze cases/laptop-01 --public-key agentir-public.pem --fail-on high
 
   # Analyze raw JSON/JSONL exports directly (no case vault)
   agentir analyze exports/agent-logs --out json --fail-on none
@@ -284,9 +296,77 @@ func emptyDash(s string) string {
 
 // ---------- verify ----------
 
+func cmdKeygen(args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("keygen", stderr)
+	priv := fs.String("private", "agentir-private.pem", "private key output path (PKCS#8 PEM)")
+	pub := fs.String("public", "agentir-public.pem", "public key output path (PKIX PEM)")
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: agentir keygen [flags]")
+		fs.PrintDefaults()
+	}
+	if _, code, err := parseCommand(fs, args); err != nil {
+		if code == exitOK {
+			return exitOK
+		}
+		return fail(stderr, err)
+	}
+	keyID, err := evidence.GenerateKeypair(*priv, *pub)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintf(stdout, "Key ID: %s\nPrivate key: %s\nPublic key: %s\n", keyID, *priv, *pub)
+	return exitOK
+}
+
+func cmdSign(args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("sign", stderr)
+	key := fs.String("key", "", "Ed25519 private key PEM path (required)")
+	output := fs.String("output", "", "detached signature output path (default <case-dir>/manifest.json.sig)")
+	fs.StringVar(output, "o", "", "detached signature output path (alias for --output)")
+	nowFlag := fs.String("now", "", "fixed RFC3339 signing time (default now)")
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: agentir sign [flags] <case-dir>")
+		fs.PrintDefaults()
+	}
+	positional, code, err := parseCommand(fs, args)
+	if err != nil {
+		if code == exitOK {
+			return exitOK
+		}
+		return fail(stderr, err)
+	}
+	if len(positional) != 1 {
+		fs.Usage()
+		return exitError
+	}
+	if strings.TrimSpace(*key) == "" {
+		return fail(stderr, fmt.Errorf("--key is required"))
+	}
+	now := time.Now().UTC()
+	if strings.TrimSpace(*nowFlag) != "" {
+		t, err := time.Parse(time.RFC3339, *nowFlag)
+		if err != nil {
+			return fail(stderr, fmt.Errorf("invalid --now %q (want RFC3339): %w", *nowFlag, err))
+		}
+		now = t.UTC()
+	}
+	out := *output
+	if out == "" {
+		out = evidence.SignaturePath(positional[0])
+	}
+	sig, err := evidence.SignManifest(positional[0], *key, out, now)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintf(stdout, "Signed manifest for %s with key %s; signature written to %s\n", positional[0], sig.KeyID, out)
+	return exitOK
+}
+
 func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("verify", stderr)
 	asJSON := fs.Bool("json", false, "emit JSON verification report")
+	pubKey := fs.String("public-key", "", "verify manifest signature with this Ed25519 public key")
+	sigPath := fs.String("sig", "", "detached signature file (default <case-dir>/manifest.json.sig when --public-key is set)")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: agentir verify [flags] <case-dir>")
 		fs.PrintDefaults()
@@ -302,9 +382,24 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return exitError
 	}
+	if strings.TrimSpace(*pubKey) == "" && strings.TrimSpace(*sigPath) != "" {
+		return fail(stderr, fmt.Errorf("--sig requires --public-key"))
+	}
 	rep, err := evidence.Verify(positional[0])
 	if err != nil {
 		return fail(stderr, err)
+	}
+	if strings.TrimSpace(*pubKey) != "" {
+		check := &evidence.SignatureCheck{}
+		if sig, serr := evidence.VerifyManifest(positional[0], *pubKey, *sigPath); serr != nil {
+			check.Error = serr.Error()
+			rep.OK = false
+		} else {
+			check.Verified = true
+			check.KeyID = sig.KeyID
+			check.SignedAt = sig.SignedAt
+		}
+		rep.Signature = check
 	}
 	if *asJSON {
 		b, _ := json.MarshalIndent(rep, "", "  ")
@@ -326,6 +421,13 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	}
 	for _, u := range rep.Unexpected {
 		fmt.Fprintf(stdout, "FAIL  unexpected  %s\n", u)
+	}
+	if rep.Signature != nil {
+		if rep.Signature.Verified {
+			fmt.Fprintf(stdout, "Signature: OK (key %s, signed %s)\n", rep.Signature.KeyID, rep.Signature.SignedAt)
+		} else {
+			fmt.Fprintf(stdout, "Signature: FAIL %s\n", rep.Signature.Error)
+		}
 	}
 	if rep.OK {
 		fmt.Fprintf(stdout, "\nOK: %d/%d artifacts verified; no unlisted evidence files\n", rep.OKCount, rep.Files)
@@ -491,6 +593,8 @@ func cmdAnalyze(args []string, stdout, stderr io.Writer) int {
 	output := fs.String("output", "", "write report to file instead of stdout")
 	fs.StringVar(output, "o", "", "write report to file (alias for --output)")
 	failOn := fs.String("fail-on", "high", "exit 2 if findings meet this severity: critical, high, medium, low, none")
+	pubKey := fs.String("public-key", "", "for case directories: verify manifest signature with this Ed25519 public key before analysis")
+	sigPath := fs.String("sig", "", "detached manifest signature file (default <case-dir>/manifest.json.sig when --public-key is set)")
 	noRedact := fs.Bool("no-redact", false, "disable secret redaction in report fields (evidence originals are never changed)")
 	maxTextBytes := fs.Int("max-text-bytes", 8*1024, "maximum bytes retained per text field")
 	maxFileBytes := fs.Int64("max-file-bytes", 64*1024*1024, "skip raw files larger than this many bytes")
@@ -509,6 +613,12 @@ func cmdAnalyze(args []string, stdout, stderr io.Writer) int {
 	if len(positional) == 0 {
 		fs.Usage()
 		return exitError
+	}
+	if strings.TrimSpace(*pubKey) == "" && strings.TrimSpace(*sigPath) != "" {
+		return fail(stderr, fmt.Errorf("--sig requires --public-key"))
+	}
+	if strings.TrimSpace(*pubKey) != "" && !(len(positional) == 1 && evidence.IsCaseDir(positional[0])) {
+		return fail(stderr, fmt.Errorf("--public-key requires a collected case directory (raw paths cannot be signed)"))
 	}
 	f := strings.ToLower(strings.TrimSpace(*format))
 	switch f {
@@ -542,6 +652,17 @@ func cmdAnalyze(args []string, stdout, stderr io.Writer) int {
 		events, warnings, redactions, target, err = rawAnalysis(positional, opt, *maxFileBytes)
 		if err != nil {
 			return fail(stderr, err)
+		}
+	}
+	if strings.TrimSpace(*pubKey) != "" {
+		sig, serr := evidence.VerifyManifest(positional[0], *pubKey, *sigPath)
+		if serr != nil {
+			return fail(stderr, fmt.Errorf("manifest signature verification failed: %w", serr))
+		}
+		if caseInfo != nil {
+			caseInfo.SignatureVerified = true
+			sc := sig
+			caseInfo.Signature = &sc
 		}
 	}
 	findings := detect.Analyze(events)

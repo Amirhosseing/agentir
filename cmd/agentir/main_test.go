@@ -189,6 +189,105 @@ func TestCollectVerifyAnalyzeFlow(t *testing.T) {
 	}
 }
 
+func TestSignedManifestCLI(t *testing.T) {
+	dir := t.TempDir()
+	caseDir := filepath.Join(dir, "case")
+	collectDemo(t, caseDir)
+	priv := filepath.Join(dir, "priv.pem")
+	pub := filepath.Join(dir, "pub.pem")
+
+	code, out, errOut := runCLI(t, "keygen", "--private", priv, "--public", pub)
+	if code != 0 {
+		t.Fatalf("keygen code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, "Key ID:") {
+		t.Errorf("keygen output = %q", out)
+	}
+	if code, _, _ := runCLI(t, "keygen", "--private", priv, "--public", pub); code != exitError {
+		t.Errorf("keygen overwrite exit = %d, want error", code)
+	}
+	if code, _, _ := runCLI(t, "sign", caseDir); code != exitError {
+		t.Errorf("sign without key exit = %d", code)
+	}
+	code, out, errOut = runCLI(t, "sign", caseDir, "--key", priv, "--now", "2026-12-17T01:02:03Z")
+	if code != 0 {
+		t.Fatalf("sign code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, "Signed manifest") || !strings.Contains(out, "manifest.json.sig") {
+		t.Errorf("sign output = %q", out)
+	}
+
+	code, out, errOut = runCLI(t, "verify", caseDir, "--public-key", pub)
+	if code != 0 {
+		t.Fatalf("verify signed code=%d stderr=%s\n%s", code, errOut, out)
+	}
+	if !strings.Contains(out, "Signature: OK (key ") || !strings.Contains(out, "signed 2026-12-17T01:02:03Z") {
+		t.Errorf("verify signed output missing signature status:\n%s", out)
+	}
+	code, out, _ = runCLI(t, "verify", caseDir, "--public-key", pub, "--json")
+	var vrep struct {
+		OK        bool `json:"ok"`
+		Signature *struct {
+			Verified bool   `json:"verified"`
+			KeyID    string `json:"key_id"`
+			SignedAt string `json:"signed_at"`
+		} `json:"signature"`
+	}
+	if code != 0 || json.Unmarshal([]byte(out), &vrep) != nil || !vrep.OK || vrep.Signature == nil || !vrep.Signature.Verified || vrep.Signature.KeyID == "" {
+		t.Errorf("verify signed JSON code=%d out=%s", code, out)
+	}
+	if code, _, _ := runCLI(t, "verify", caseDir, "--sig", filepath.Join(caseDir, "manifest.json.sig")); code != exitError {
+		t.Errorf("verify --sig without --public-key exit = %d", code)
+	}
+
+	// Analyze a signed case with the public key.
+	code, out, errOut = runCLI(t, "analyze", caseDir, "--public-key", pub, "--fail-on", "none", "--out", "json")
+	if code != 0 {
+		t.Fatalf("analyze signed code=%d stderr=%s", code, errOut)
+	}
+	var rep struct {
+		Case *struct {
+			SignatureVerified bool `json:"signature_verified"`
+			Signature         *struct {
+				KeyID string `json:"key_id"`
+			} `json:"signature"`
+		} `json:"case"`
+	}
+	if json.Unmarshal([]byte(out), &rep) != nil || rep.Case == nil || !rep.Case.SignatureVerified || rep.Case.Signature == nil || rep.Case.Signature.KeyID == "" {
+		t.Errorf("analyze signed JSON missing signature info: %s", out[:min(len(out), 400)])
+	}
+	if code, _, _ := runCLI(t, "analyze", caseDir, "--sig", filepath.Join(caseDir, "manifest.json.sig"), "--fail-on", "none"); code != exitError {
+		t.Errorf("analyze --sig without --public-key exit = %d", code)
+	}
+	raw := filepath.Join(demoHome(), ".claude", "projects", "-home-dev-agent-platform", "session-attack.jsonl")
+	if code, _, _ := runCLI(t, "analyze", raw, "--public-key", pub, "--fail-on", "none"); code != exitError {
+		t.Errorf("analyze --public-key on raw path exit = %d", code)
+	}
+
+	// Changing the manifest invalidates the signature while artifact hashes still verify.
+	manifestPath := filepath.Join(caseDir, "manifest.json")
+	rawManifest, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(rawManifest, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["created_at"] = "2000-01-01T00:00:00Z"
+	changed, _ := json.MarshalIndent(m, "", "  ")
+	if err := os.WriteFile(manifestPath, append(changed, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ = runCLI(t, "verify", caseDir, "--public-key", pub)
+	if code != exitError || !strings.Contains(out, "Signature: FAIL") {
+		t.Errorf("tampered manifest verify: code=%d out=%s", code, out)
+	}
+	if code, _, _ := runCLI(t, "analyze", caseDir, "--public-key", pub, "--fail-on", "none"); code != exitError {
+		t.Errorf("tampered manifest analyze exit = %d, want error", code)
+	}
+}
+
 func TestTamperAndUsageErrors(t *testing.T) {
 	dir := t.TempDir()
 	caseDir := filepath.Join(dir, "case")
@@ -239,7 +338,7 @@ func TestTamperAndUsageErrors(t *testing.T) {
 	if code, _, _ := runCLI(t, "nope"); code != exitError {
 		t.Errorf("unknown command exit = %d", code)
 	}
-	if code, out, _ := runCLI(t, "version"); code != 0 || !strings.Contains(out, "agentir 0.2.0") {
+	if code, out, _ := runCLI(t, "version"); code != 0 || !strings.Contains(out, "agentir 0.3.0") {
 		t.Errorf("version output = %q", out)
 	}
 	if code, out, _ := runCLI(t, "help"); code != 0 || !strings.Contains(out, "agentir collect") {

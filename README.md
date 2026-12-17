@@ -34,7 +34,7 @@ Findings: 26  (critical 8, high 15, medium 3, low 0)
 
 ## Project status
 
-**Alpha.** Offline collection, SHA-256 evidence vault, custody log, integrity verification, four harness parsers plus generic JSON/JSONL, 14 forensic detections, a reconstructed timeline, and text/JSON/JSONL/HTML/Markdown reports are implemented and tested.
+**Alpha.** Offline collection, SHA-256 evidence vault, custody log, integrity verification, Ed25519 detached manifest signing, four harness parsers plus generic JSON/JSONL, 14 forensic detections, a reconstructed timeline, and text/JSON/JSONL/HTML/Markdown reports are implemented and tested.
 
 Demo self-test (`agentir doctor`) on the synthetic case:
 
@@ -72,6 +72,11 @@ go test ./...
 
 # Verify evidence hashes and flag unlisted files
 ./bin/agentir verify /tmp/agentir-demo
+
+# Optional: sign the manifest and pin a public key for verify/analyze
+./bin/agentir keygen --private /tmp/agentir-private.pem --public /tmp/agentir-public.pem
+./bin/agentir sign /tmp/agentir-demo --key /tmp/agentir-private.pem --now 2026-12-17T00:00:00Z
+./bin/agentir verify /tmp/agentir-demo --public-key /tmp/agentir-public.pem
 
 # Analyze the verified case
 ./bin/agentir analyze /tmp/agentir-demo --fail-on none
@@ -130,6 +135,8 @@ Verify recomputes SHA-256 and size for every manifest artifact and walks the evi
 
 `agentir analyze <case>` **automatically verifies the case first** and refuses to analyze a tampered vault (`evidence integrity verification failed`). Run `verify` separately for an independent integrity check.
 
+**Manifest signing (v0.3.0).** SHA-256 detects accidental or malicious evidence changes only if the manifest itself is trusted. `agentir keygen` creates an Ed25519 key pair; `agentir sign <case> --key priv.pem` writes a detached `manifest.json.sig` containing the key ID, signing time, manifest SHA-256 and Ed25519 signature over the raw manifest bytes. `agentir verify <case> --public-key pub.pem [--sig FILE]` verifies artifact hashes **and** the signature (failing on a changed manifest, wrong key, bad schema or invalid signature). `agentir analyze <case> --public-key pub.pem` refuses to analyze when the signature is invalid and records `case.signature_verified`/`case.signature` in the JSON report. The custody log remains unsigned; sign it externally or anchor the signed manifest in a trusted system.
+
 ### 3. Analyze — reconstruct the timeline and detect behavior
 
 ```sh
@@ -156,8 +163,10 @@ agentir analyze cases/laptop-01 --fail-on high --out html --output report.html
 | Command | Purpose |
 |---|---|
 | `agentir collect` | Create a new case, copy artifacts read-only, hash them, write manifest + custody log |
-| `agentir verify <case>` | Recompute hashes, flag missing/tampered/unlisted files |
-| `agentir analyze <target...>` | Reconstruct timeline, run 14 detections, render a report (auto-verifies cases) |
+| `agentir keygen` | Generate an Ed25519 key pair for manifest signing (refuses to overwrite existing keys) |
+| `agentir sign <case> --key PRIV` | Sign `manifest.json` into a detached `manifest.json.sig` |
+| `agentir verify <case>` | Recompute hashes, flag missing/tampered/unlisted files; `--public-key` also verifies the manifest signature |
+| `agentir analyze <target...>` | Reconstruct timeline, run 14 detections, render a report (auto-verifies cases; `--public-key` verifies the signature first) |
 | `agentir detections` | List built-in forensic rules (table or `--json`) |
 | `agentir doctor` | Collect, verify, analyze and check 14/14 demo coverage + benign near-miss quietness |
 | `agentir version` | Print version, commit and build date |
@@ -277,10 +286,10 @@ agentir/
 
 **Roadmap:**
 
-- v0.2: Cursor `state.vscdb` reader (read-only SQLite), Copilot/other harness parsers, OTel GenAI span ingestion, signed case manifests.
-- v0.3: Windows event log and shell history artifact collection helpers; case merge across multiple machines; retention/encryption at rest for the evidence vault.
-- v0.4: OCSF/SIEM export, Sigma rule evaluation, YARA-lite content matching, interactive HTML timeline filters.
-- Later: live response collectors over SSH/Velociraptor-style agents, memory/context snapshot reconstruction, signed case export.
+- v0.4: Cursor `state.vscdb` reader (read-only SQLite), Copilot/other harness parsers, OTel GenAI span ingestion, signed custody logs.
+- v0.5: Windows event log and shell history artifact collection helpers; case merge across multiple machines; retention/encryption at rest for the evidence vault.
+- v0.6: OCSF/SIEM export, Sigma rule evaluation, YARA-lite content matching, interactive HTML timeline filters.
+- Later: live response collectors over SSH/Velociraptor-style agents, memory/context snapshot reconstruction.
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes.
 

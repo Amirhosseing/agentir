@@ -7,9 +7,19 @@ All notable changes to AgentIR are documented here. The format follows [Keep a C
 ### Planned
 
 - Read-only Cursor `state.vscdb` parser and additional harness parsers (Copilot, OTel GenAI spans).
-- Signed case manifests (Ed25519) and `verify --public-key`.
-- OCSF export and SIEM integrations.
+- Signed custody logs and OCSF export/SIEM integrations.
 - Case merge across machines, encryption at rest guidance, interactive HTML timeline filters.
+
+## [0.3.0] - 2026-12-17
+
+### Added
+
+- Ed25519 detached manifest signing (`agentir.signature/v1`):
+  - `agentir keygen --private PATH --public PATH` generates PKCS#8/PKIX PEM keys (refuses to overwrite existing files; private key mode 0600 on Unix).
+  - `agentir sign <case> --key PRIVATE [--output SIG] [--now RFC3339]` writes `manifest.json.sig` with key ID, signing time, manifest SHA-256 and Ed25519 signature over raw `manifest.json` bytes.
+  - `agentir verify <case> --public-key PUBLIC [--sig FILE]` verifies artifact hashes and the signature; fails on missing/corrupt signature, unsupported schema/algorithm, wrong key ID, changed manifest digest or invalid Ed25519 signature. JSON verification reports include a `signature` object.
+  - `agentir analyze <case> --public-key PUBLIC [--sig FILE]` verifies the signature before analysis, refuses unsigned/invalid cases, and records `signature_verified`/`signature` in `case` report metadata. Raw paths cannot be signed/verified.
+- Unit and CLI tests for key generation, overwrite refusal, sign/verify (default and custom `--sig`), wrong key, tampered manifest, invalid schema/encoding, analyze refusal and signature metadata.
 
 ## [0.2.0] - 2026-12-17
 
@@ -42,9 +52,10 @@ Initial alpha release.
 
 - Cursor SQLite (`state.vscdb`) is collected/hashed as raw evidence but not parsed.
 - No Copilot parser; no live acquisition or memory/disk imaging.
-- Manifest/custody log are not signed; no encryption at rest.
+- Manifests can be signed with Ed25519 via `agentir sign`/`verify --public-key`; the custody log itself is not yet signed, and there is no encryption at rest.
 - Heuristic detections; absence of findings is not proof of benign activity.
 
-[Unreleased]: https://github.com/Amirhosseing/agentir/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Amirhosseing/agentir/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.1.0

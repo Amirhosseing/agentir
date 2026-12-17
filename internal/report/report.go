@@ -13,9 +13,11 @@ import (
 
 // CaseInfo is included when the target was a collected case directory.
 type CaseInfo struct {
-	CaseDir  string            `json:"case_dir"`
-	Verified bool              `json:"verified"`
-	Manifest evidence.Manifest `json:"manifest"`
+	CaseDir           string              `json:"case_dir"`
+	Verified          bool                `json:"verified"`
+	SignatureVerified bool                `json:"signature_verified,omitempty"`
+	Signature         *evidence.Signature `json:"signature,omitempty"`
+	Manifest          evidence.Manifest   `json:"manifest"`
 }
 
 // Summary aggregates timeline and finding counts.

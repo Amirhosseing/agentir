@@ -19,6 +19,14 @@ type VerificationEntry struct {
 	Error        string `json:"error,omitempty"`
 }
 
+// SignatureCheck is the optional manifest signature verification result.
+type SignatureCheck struct {
+	Verified bool   `json:"verified"`
+	KeyID    string `json:"key_id,omitempty"`
+	SignedAt string `json:"signed_at,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
 // VerificationReport is the result of verifying a case vault.
 type VerificationReport struct {
 	Schema     string              `json:"schema"`
@@ -28,6 +36,7 @@ type VerificationReport struct {
 	OK         bool                `json:"ok"`
 	Entries    []VerificationEntry `json:"entries"`
 	Unexpected []string            `json:"unexpected_files,omitempty"`
+	Signature  *SignatureCheck     `json:"signature,omitempty"`
 }
 
 // Verify checks every manifest artifact's SHA-256 and size and flags extra
