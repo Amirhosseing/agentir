@@ -239,7 +239,7 @@ func TestTamperAndUsageErrors(t *testing.T) {
 	if code, _, _ := runCLI(t, "nope"); code != exitError {
 		t.Errorf("unknown command exit = %d", code)
 	}
-	if code, out, _ := runCLI(t, "version"); code != 0 || !strings.Contains(out, "agentir 0.1.0") {
+	if code, out, _ := runCLI(t, "version"); code != 0 || !strings.Contains(out, "agentir 0.2.0") {
 		t.Errorf("version output = %q", out)
 	}
 	if code, out, _ := runCLI(t, "help"); code != 0 || !strings.Contains(out, "agentir collect") {
