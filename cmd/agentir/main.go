@@ -471,12 +471,14 @@ func renderReport(rep report.Report, format string) (string, error) {
 		return report.RenderText(rep), nil
 	case "json":
 		return report.RenderJSON(rep)
+	case "jsonl", "ndjson":
+		return report.RenderJSONL(rep)
 	case "html":
 		return report.RenderHTML(rep)
 	case "markdown", "md":
 		return report.RenderMarkdown(rep), nil
 	default:
-		return "", fmt.Errorf("invalid --out %q (want text, json, html or markdown)", format)
+		return "", fmt.Errorf("invalid --out %q (want text, json, jsonl, html or markdown)", format)
 	}
 }
 
@@ -485,7 +487,7 @@ func renderReport(rep report.Report, format string) (string, error) {
 func cmdAnalyze(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("analyze", stderr)
 	format := fs.String("format", trace.FormatAuto, "input format: auto, claude, codex, opencode, gemini, generic")
-	outFmt := fs.String("out", "text", "output format: text, json, html, markdown")
+	outFmt := fs.String("out", "text", "output format: text, json, jsonl, html, markdown")
 	output := fs.String("output", "", "write report to file instead of stdout")
 	fs.StringVar(output, "o", "", "write report to file (alias for --output)")
 	failOn := fs.String("fail-on", "high", "exit 2 if findings meet this severity: critical, high, medium, low, none")

@@ -76,6 +76,38 @@ func TestHTMLEscapesUntrustedContent(t *testing.T) {
 	}
 }
 
+func TestRenderJSONL(t *testing.T) {
+	r := sampleReport()
+	out, err := RenderJSONL(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("JSONL lines = %d, want 2\n%s", len(lines), out)
+	}
+	var first, second trace.Event
+	if err := json.Unmarshal([]byte(lines[0]), &first); err != nil {
+		t.Fatalf("line 1 invalid JSON: %v", err)
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &second); err != nil {
+		t.Fatalf("line 2 invalid JSON: %v", err)
+	}
+	if first.ID != "E-000001" || first.Type != "prompt" || first.Prompt != "hello" {
+		t.Errorf("first event = %+v", first)
+	}
+	if second.ID != "E-000002" || second.Type != "command" || second.Command != "cat /etc/shadow" {
+		t.Errorf("second event = %+v", second)
+	}
+	if strings.Contains(out, "\n\n") || strings.HasPrefix(out, "[") {
+		t.Errorf("JSONL should be one object per line, got: %q", out)
+	}
+	empty, err := RenderJSONL(Build(BuildOptions{Version: "test", Target: "empty"}))
+	if err != nil || empty != "" {
+		t.Errorf("empty JSONL = %q, %v", empty, err)
+	}
+}
+
 func TestEmptyReport(t *testing.T) {
 	r := Build(BuildOptions{Version: "test", Target: "empty"})
 	if !strings.Contains(RenderText(r), "No findings.") {

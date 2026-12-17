@@ -129,6 +129,23 @@ func RenderJSON(r Report) (string, error) {
 	return string(b) + "\n", nil
 }
 
+// RenderJSONL renders the report timeline as JSON Lines: one canonical,
+// chronologically sorted event per line (already redacted/clipped by the trace
+// options). It is intended for SIEM/timeline ingestion; findings stay in the
+// JSON/HTML/Markdown reports.
+func RenderJSONL(r Report) (string, error) {
+	var b strings.Builder
+	for _, ev := range r.Timeline {
+		line, err := json.Marshal(ev)
+		if err != nil {
+			return "", err
+		}
+		b.Write(line)
+		b.WriteByte('\n')
+	}
+	return b.String(), nil
+}
+
 // RenderText renders a terminal-friendly report.
 func RenderText(r Report) string {
 	var b strings.Builder

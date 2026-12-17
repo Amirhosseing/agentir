@@ -135,6 +135,33 @@ func TestCollectVerifyAnalyzeFlow(t *testing.T) {
 			t.Errorf("text report missing findings count")
 		}
 	}
+	// JSONL timeline export: one canonical event per line, 48 events on the demo.
+	code, out, errOut = runCLI(t, "analyze", caseDir, "--fail-on", "none", "--out", "jsonl")
+	if code != 0 {
+		t.Fatalf("jsonl analyze code=%d stderr=%s", code, errOut)
+	}
+	jsonlLines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(jsonlLines) != 48 {
+		t.Fatalf("jsonl lines = %d, want 48", len(jsonlLines))
+	}
+	for i, line := range jsonlLines {
+		var ev struct {
+			ID    string `json:"id"`
+			Agent string `json:"agent"`
+			Type  string `json:"type"`
+		}
+		if err := json.Unmarshal([]byte(line), &ev); err != nil || ev.ID == "" || ev.Agent == "" || ev.Type == "" {
+			t.Fatalf("jsonl line %d invalid: err=%v line=%q", i+1, err, line)
+		}
+	}
+	code, out, _ = runCLI(t, "analyze", caseDir, "--fail-on", "none", "--out", "ndjson")
+	if code != 0 || len(strings.Split(strings.TrimSpace(out), "\n")) != 48 {
+		t.Errorf("ndjson alias failed: code=%d", code)
+	}
+	code, out, _ = runCLI(t, "analyze", caseDir, "--fail-on", "none", "--out", "jsonl", "--no-timeline")
+	if code != 0 || strings.TrimSpace(out) != "" {
+		t.Errorf("jsonl --no-timeline should be empty: code=%d out=%q", code, out)
+	}
 	reportPath := filepath.Join(dir, "report.html")
 	code, _, errOut = runCLI(t, "analyze", caseDir, "--fail-on", "none", "--out", "html", "--output", reportPath)
 	if code != 0 {

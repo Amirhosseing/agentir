@@ -8,8 +8,15 @@ All notable changes to AgentIR are documented here. The format follows [Keep a C
 
 - Read-only Cursor `state.vscdb` parser and additional harness parsers (Copilot, OTel GenAI spans).
 - Signed case manifests (Ed25519) and `verify --public-key`.
-- OCSF/JSONL timeline export and SIEM integrations.
+- OCSF export and SIEM integrations.
 - Case merge across machines, encryption at rest guidance, interactive HTML timeline filters.
+
+## [0.2.0] - 2026-12-17
+
+### Added
+
+- `agentir analyze --out jsonl` (alias `--out ndjson`): timeline export with one canonical, chronologically sorted, redacted/clipped event object per line. Intended for SIEM/timeline ingestion; `--no-timeline` yields empty output and findings remain in the JSON/HTML/Markdown reports.
+- Report and CLI tests for JSONL output (48 events on the synthetic demo, valid JSON per line, `ndjson` alias, empty timeline behavior).
 
 ## [0.1.0] - 2026-12-17
 
@@ -38,5 +45,6 @@ Initial alpha release.
 - Manifest/custody log are not signed; no encryption at rest.
 - Heuristic detections; absence of findings is not proof of benign activity.
 
-[Unreleased]: https://github.com/Amirhosseing/agentir/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Amirhosseing/agentir/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.1.0
