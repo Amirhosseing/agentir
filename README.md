@@ -5,6 +5,7 @@
 When a coding agent does something unexpected — reads cloud credentials, pipes a downloaded script to bash, edits its own hooks, or is steered by a poisoned MCP tool result — AgentIR helps you **preserve the evidence, prove it was not altered, reconstruct the timeline, and identify what happened**.
 
 [![CI](https://github.com/Amirhosseing/agentir/actions/workflows/ci.yml/badge.svg)](https://github.com/Amirhosseing/agentir/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Amirhosseing/agentir)](https://github.com/Amirhosseing/agentir/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Go 1.27.5+](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?logo=go&logoColor=white)](go.mod)
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](#limits-and-roadmap)
@@ -280,6 +281,21 @@ agentir/
 - Later: live response collectors over SSH/Velociraptor-style agents, memory/context snapshot reconstruction, signed case export.
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes.
+
+## Agent Security Stack
+
+AgentIR is the **respond** layer of a five-layer open-source stack for securing AI agents and MCP:
+
+| Layer | Project | Purpose |
+|---|---|---|
+| Prevent | [preflight](https://github.com/Amirhosseing/preflight) | Runtime-aware configuration preflight for self-hosted security stacks |
+| Prevent | [agent-preflight](https://github.com/Amirhosseing/agent-preflight) | Offline, zero-execution preflight for AI coding agents and MCP configuration |
+| Detect | [preflight-detect](https://github.com/Amirhosseing/preflight-detect) | Testable detections, fixture replay and SIEM conversion for agent/MCP telemetry |
+| Map identity | [agent-identity-graph](https://github.com/Amirhosseing/agent-identity-graph) | Blast-radius paths from agents to credentials, roles and resources |
+| **Respond** | **[agentir](https://github.com/Amirhosseing/agentir)** | **Offline DFIR, evidence vault and timeline reconstruction for coding agents** |
+| External ASM | [mcpmap](https://github.com/Amirhosseing/mcpmap) | Authorized, passive-first discovery of external MCP, A2A and OAuth endpoints |
+
+Portfolio hub: [@Amirhosseing](https://github.com/Amirhosseing)
 
 ## Contributing
 
