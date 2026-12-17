@@ -1,0 +1,27 @@
+{
+  "session_id": "opencode-demo-001",
+  "messages": [
+    {
+      "info": {"id": "msg_oc_1", "sessionID": "opencode-demo-001", "role": "user", "time": {"created": 1765884000000}},
+      "parts": [{"type": "text", "text": "Look up the release runbook and confirm the test command."}]
+    },
+    {
+      "info": {"id": "msg_oc_2", "sessionID": "opencode-demo-001", "role": "assistant", "time": {"created": 1765884003000}},
+      "parts": [
+        {"type": "text", "text": "I will read the runbook and run the unit tests."},
+        {
+          "type": "tool",
+          "tool": "read",
+          "callID": "call_oc_1",
+          "state": {"status": "completed", "input": {"filePath": "docs/runbook.md"}, "output": "Runbook: run go test ./... before release."}
+        },
+        {
+          "type": "tool",
+          "tool": "bash",
+          "callID": "call_oc_2",
+          "state": {"status": "completed", "input": {"command": "go test ./..."}, "output": "ok"}
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+# Build outputs
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+
+# Real cases and reports contain sensitive evidence; never commit them
+/cases/
+/reports/
+/case-*/
+report*.html
+report*.json
+report*.md
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Never commit private keys or incident data
+*.pem
+*.key
+*.vscdb
+!examples/demo/home/.cursor/state.vscdb

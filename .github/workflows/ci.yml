@@ -1,0 +1,64 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: true
+      - name: Vet
+        run: go vet ./...
+      - name: Unit and CLI tests
+        run: go test ./...
+      - name: End-to-end demo self-test
+        run: go run ./cmd/agentir doctor
+
+  demo-case:
+    name: collect, verify and analyze demo case
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: true
+      - name: Build
+        run: go build -o bin/agentir ./cmd/agentir
+      - name: Collect demo case (reproducible)
+        run: |
+          ./bin/agentir collect --home examples/demo/home --case cases/demo --include-raw --now 2026-12-17T00:00:00Z --actor ci
+          ./bin/agentir collect --home examples/demo/home --case cases/demo-rebuilt --include-raw --now 2026-12-17T00:00:00Z --actor ci
+          diff -u cases/demo/manifest.json cases/demo-rebuilt/manifest.json
+      - name: Verify case integrity
+        run: ./bin/agentir verify cases/demo
+      - name: Analyze and render reports (never fail the demo)
+        run: |
+          ./bin/agentir analyze cases/demo --out html --output agentir-report.html --fail-on none
+          ./bin/agentir analyze cases/demo --out json --output agentir-report.json --fail-on none
+          ./bin/agentir analyze cases/demo --out markdown --output agentir-report.md --fail-on none
+      - name: Upload demo artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentir-demo-case
+          path: |
+            cases/demo/manifest.json
+            cases/demo/custody.jsonl
+            agentir-report.html
+            agentir-report.json
+            agentir-report.md
