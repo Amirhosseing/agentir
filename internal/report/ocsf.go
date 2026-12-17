@@ -89,7 +89,7 @@ func RenderOCSF(r Report) (string, error) {
 				Product: ocsfProduct{Name: "AgentIR", VendorName: "Amirhosseing", Version: r.Version},
 			},
 			FindingInfo: ocsfFindingInfo{
-				Title: f.Title, Desc: f.Description, UID: f.ID, Types: []string{"Detection Finding"},
+				Title: f.Title, Desc: f.Summary, UID: f.ID, Types: []string{"Detection Finding"},
 			},
 		}
 		if ts, err := time.Parse(time.RFC3339, f.Timestamp); err == nil {
