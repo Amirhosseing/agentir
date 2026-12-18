@@ -15,6 +15,8 @@ const (
 	FormatCodex    = "codex"
 	FormatOpenCode = "opencode"
 	FormatGemini   = "gemini"
+	FormatCursor   = "cursor"
+	FormatCopilot  = "copilot"
 	FormatGeneric  = "generic"
 )
 

@@ -43,6 +43,10 @@ func ParseSources(sources []Source, opt Options) ([]Event, []string, int) {
 			events, warningsOut, redCount = parseOpenCode(src, opt)
 		case FormatGemini:
 			events, warningsOut, redCount = parseGemini(src, opt)
+		case FormatCursor:
+			events, warningsOut, redCount = parseCursor(src, opt)
+		case FormatCopilot:
+			events, warningsOut, redCount = parseCopilot(src, opt)
 		default:
 			events, warningsOut, redCount = parseGeneric(src, opt)
 		}
@@ -64,8 +68,11 @@ func pickFormat(src Source, opt Options) string {
 	}
 	hint := strings.ToLower(strings.TrimSpace(src.Harness))
 	switch hint {
-	case FormatClaude, FormatCodex, FormatOpenCode, FormatGemini:
+	case FormatClaude, FormatCodex, FormatOpenCode, FormatGemini, FormatCursor, FormatCopilot:
 		return hint
+	}
+	if len(src.Data) >= 16 && string(src.Data[:15]) == "SQLite format 3" {
+		return FormatCursor
 	}
 	return DetectFormat(src.Data, src.EvidencePath)
 }
@@ -80,6 +87,10 @@ func normalizeFormat(f string) string {
 		return FormatOpenCode
 	case "gemini", "gemini-cli":
 		return FormatGemini
+	case "cursor":
+		return FormatCursor
+	case "copilot", "github-copilot":
+		return FormatCopilot
 	default:
 		return FormatGeneric
 	}
@@ -166,8 +177,58 @@ func looksGeminiDoc(m map[string]any) bool {
 }
 
 // DetectFormat inspects content and returns claude, codex, opencode, gemini or generic.
+// LooksCursorBytes reports whether data is a raw SQLite database (Cursor state.vscdb).
+func LooksCursorBytes(data []byte) bool {
+	return len(data) >= 16 && string(data[:15]) == "SQLite format 3"
+}
+
+// DetectFormat inspects data/path and returns a harness format name.
 func DetectFormat(data []byte, path string) string {
 	trimmed := bytes.TrimSpace(data)
+	if LooksCursorBytes(trimmed) {
+		return FormatCursor
+	}
+	if len(trimmed) > 0 && trimmed[0] == '{' {
+		if m, ok := decodeJSONMap(trimmed); ok && looksCopilotDoc(m) {
+			return FormatCopilot
+		}
+	}
+	// JSONL Copilot CLI events: check the first event line.
+	if i := bytes.IndexByte(trimmed, '\n'); i > 0 {
+		if m, ok := decodeJSONMap(trimmed[:i]); ok && looksCopilotDoc(m) {
+			return FormatCopilot
+		}
+	}
+	return detectJSONFormat(trimmed, path)
+}
+
+func looksCopilotDoc(m map[string]any) bool {
+	if strings.HasPrefix(strings.ToLower(asString(m["schema"])), "copilot.") {
+		return true
+	}
+	if s := strings.ToLower(asString(m["source"])); strings.Contains(s, "copilot") {
+		return true
+	}
+	if evs := asSlice(m["events"]); len(evs) > 0 {
+		if first := asMap(evs[0]); first != nil && looksCopilotEventType(asString(first["type"])) {
+			return true
+		}
+	}
+	if first := asMap(m); first != nil && looksCopilotEventType(asString(first["type"])) && first["payload"] == nil {
+		// Copilot CLI events.jsonl lines have a dotted event type and a data object.
+		if _, ok := first["data"]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func looksCopilotEventType(t string) bool {
+	t = strings.ToLower(strings.TrimSpace(t))
+	return strings.HasPrefix(t, "session.") || strings.HasPrefix(t, "user.") || strings.HasPrefix(t, "assistant.") || strings.HasPrefix(t, "tool.") || strings.HasPrefix(t, "subagent.") || strings.HasPrefix(t, "hook.") || strings.Contains(t, "copilot")
+}
+
+func detectJSONFormat(trimmed []byte, path string) string {
 	if len(trimmed) == 0 {
 		return FormatGeneric
 	}

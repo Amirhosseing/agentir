@@ -117,7 +117,8 @@ Examples:
 
 Supported harness formats:
   claude (Claude Code JSONL + history), codex (Codex CLI rollout JSONL + history),
-  opencode (message exports), gemini (session exports), generic (JSON/JSONL aliases)
+  opencode (message exports), gemini (session exports), cursor (state.vscdb SQLite, read-only),
+  copilot (Copilot CLI events.jsonl / session exports), generic (JSON/JSONL aliases)
 
 Exit codes:
   0  success
@@ -437,6 +438,11 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	return exitError
 }
 
+func isCursorStateVSCDB(a evidence.Artifact) bool {
+	base := strings.ToLower(filepath.Base(filepath.ToSlash(a.OriginalPath)))
+	return a.Harness == "cursor" && (base == "state.vscdb" || base == "state.vscdb.backup")
+}
+
 func shortSHA(s string) string {
 	if len(s) > 16 {
 		return s[:16] + "…"
@@ -472,13 +478,18 @@ func loadCaseAnalysis(caseDir string, opt trace.Options) ([]trace.Event, []strin
 	var sources []trace.Source
 	for _, a := range m.Files {
 		parse := a.Category == "session" || a.Category == "custom"
-		if !parse {
-			warnings = append(warnings, fmt.Sprintf("%s: preserved as %s artifact; not parsed into timeline", a.EvidencePath, a.Category))
-			continue
-		}
 		data, err := evidence.ReadArtifact(caseDir, a)
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("%s: %v", a.EvidencePath, err))
+			continue
+		}
+		// Cursor state.vscdb is a raw artifact that is parsed read-only; logs and
+		// CLI JSON remain preserved-only.
+		if !parse && a.Category == "raw" && isCursorStateVSCDB(a) && trace.LooksCursorBytes(data) {
+			parse = true
+		}
+		if !parse {
+			warnings = append(warnings, fmt.Sprintf("%s: preserved as %s artifact; not parsed into timeline", a.EvidencePath, a.Category))
 			continue
 		}
 		sources = append(sources, trace.Source{
@@ -530,6 +541,10 @@ func rawAnalysis(targets []string, opt trace.Options, maxFileBytes int64) ([]tra
 			switch strings.ToLower(filepath.Ext(p)) {
 			case ".jsonl", ".ndjson", ".json", ".log", ".txt":
 				add(p)
+			case ".vscdb", ".db", ".sqlite", ".sqlite3":
+				if trace.IsSQLiteFile(p) {
+					add(p)
+				}
 			}
 			return nil
 		})
@@ -538,7 +553,7 @@ func rawAnalysis(targets []string, opt trace.Options, maxFileBytes int64) ([]tra
 		}
 	}
 	if len(files) == 0 {
-		return nil, nil, 0, "", fmt.Errorf("no supported raw telemetry files found (want .jsonl, .ndjson, .json, .log, .txt)")
+		return nil, nil, 0, "", fmt.Errorf("no supported raw telemetry files found (want .jsonl, .ndjson, .json, .log, .txt or a SQLite state.vscdb)")
 	}
 	sort.Slice(files, func(i, j int) bool { return strings.ToLower(files[i]) < strings.ToLower(files[j]) })
 	var sources []trace.Source
@@ -557,7 +572,11 @@ func rawAnalysis(targets []string, opt trace.Options, maxFileBytes int64) ([]tra
 			warnings = append(warnings, fmt.Sprintf("%s: %v", f, err))
 			continue
 		}
-		sources = append(sources, trace.Source{EvidencePath: filepath.ToSlash(f), OriginalPath: filepath.ToSlash(f), Category: "custom", Data: data, Parse: true})
+		harnessHint := ""
+		if trace.LooksCursorBytes(data) {
+			harnessHint = trace.FormatCursor
+		}
+		sources = append(sources, trace.Source{EvidencePath: filepath.ToSlash(f), OriginalPath: filepath.ToSlash(f), Harness: harnessHint, Category: "custom", Data: data, Parse: true})
 	}
 	if len(sources) == 0 {
 		return nil, nil, 0, "", fmt.Errorf("no raw files could be read")
@@ -590,7 +609,7 @@ func renderReport(rep report.Report, format string) (string, error) {
 
 func cmdAnalyze(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("analyze", stderr)
-	format := fs.String("format", trace.FormatAuto, "input format: auto, claude, codex, opencode, gemini, generic")
+	format := fs.String("format", trace.FormatAuto, "input format: auto, claude, codex, opencode, gemini, cursor, copilot, generic")
 	outFmt := fs.String("out", "text", "output format: text, json, jsonl, ocsf, html, markdown")
 	output := fs.String("output", "", "write report to file instead of stdout")
 	fs.StringVar(output, "o", "", "write report to file (alias for --output)")
@@ -624,7 +643,7 @@ func cmdAnalyze(args []string, stdout, stderr io.Writer) int {
 	}
 	f := strings.ToLower(strings.TrimSpace(*format))
 	switch f {
-	case "", "auto", "claude", "codex", "opencode", "gemini", "generic":
+	case "", "auto", "claude", "codex", "opencode", "gemini", "cursor", "copilot", "generic":
 	default:
 		return fail(stderr, fmt.Errorf("invalid --format %q", *format))
 	}

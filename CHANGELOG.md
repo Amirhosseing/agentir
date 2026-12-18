@@ -6,9 +6,17 @@ All notable changes to AgentIR are documented here. The format follows [Keep a C
 
 ### Planned
 
-- Read-only Cursor `state.vscdb` parser and additional harness parsers (Copilot, OTel GenAI spans).
-- Signed custody logs and SIEM integrations.
+- OTel GenAI span ingestion inside AgentIR, signed custody logs and SIEM integrations.
 - Case merge across machines, encryption at rest guidance, interactive HTML timeline filters.
+
+## [0.5.0] - 2026-12-18
+
+### Added
+
+- **Cursor SQLite parser** (`internal/trace/cursor.go`, pure-Go `modernc.org/sqlite` driver, read-only): opens `state.vscdb` with `mode=ro&immutable=1`, extracts composer/chat/conversation/session `ItemTable` rows (max 5000 rows, 512 KiB per value), converts bubbles and `toolCall(s)` (`run_terminal_cmd`, `read_file`, `edit_file`, `web_search`, etc.) into canonical prompt/model_output/command/file/network/mcp/tool events. Raw `.vscdb` paths are accepted by `agentir analyze`, collected `state.vscdb`/`state.vscdb.backup` artifacts are parsed from verified cases, non-chat UI keys are ignored and invalid SQLite files produce a warning.
+- **GitHub Copilot parser** (`internal/trace/copilot.go`): parses Copilot CLI session events (`events.jsonl`: `session.start`, `user.message`, `assistant.message` + `toolRequests`, `tool.execution_start/complete`, `assistant.turn_end`), wrapped `{"events":[...]}` documents and SDK-style `{"messages":[...]}` exports; maps tool requests (bash/shell, view/read, edit/write, github-mcp/mcp tools, web_fetch/search) to canonical events; auto-detects JSONL/JSON Copilot files and supports `--format copilot`.
+- **Collection**: `~/.copilot/session-state/` and `~/.copilot/history-session-state/` (session) plus `~/.copilot/logs/` (raw with `--include-raw`) and `~/.cursor/state.vscdb.backup`.
+- Unit and CLI tests: read-only SQLite extraction with non-modification check, tool mapping, non-chat key filtering, invalid DB warning, Copilot event/wrapped/SDK parsing, raw analyze (`--format` auto and explicit) and collected-case analyze.
 
 ## [0.4.0] - 2026-12-17
 
@@ -62,7 +70,8 @@ Initial alpha release.
 - Manifests can be signed with Ed25519 via `agentir sign`/`verify --public-key`; the custody log itself is not yet signed, and there is no encryption at rest.
 - Heuristic detections; absence of findings is not proof of benign activity.
 
-[Unreleased]: https://github.com/Amirhosseing/agentir/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Amirhosseing/agentir/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.2.0

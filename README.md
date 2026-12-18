@@ -34,7 +34,7 @@ Findings: 26  (critical 8, high 15, medium 3, low 0)
 
 ## Project status
 
-**Alpha (`v0.4.0`).** Offline collection, SHA-256 evidence vault, custody log, integrity verification, Ed25519 detached manifest signing, four harness parsers plus generic JSON/JSONL, 14 forensic detections, a reconstructed timeline, and text/JSON/JSONL/OCSF/HTML/Markdown reports are implemented and tested.
+**Alpha (`v0.5.0`).** Offline collection, SHA-256 evidence vault, custody log, integrity verification, Ed25519 detached manifest signing, six harness parsers (Claude Code, Codex, OpenCode, Gemini CLI, Cursor `state.vscdb` read-only SQLite, GitHub Copilot CLI) plus generic JSON/JSONL, 14 forensic detections, a reconstructed timeline, and text/JSON/JSONL/OCSF/HTML/Markdown reports are implemented and tested.
 
 Demo self-test (`agentir doctor`) on the synthetic case:
 
@@ -48,7 +48,7 @@ Demo self-test (`agentir doctor`) on the synthetic case:
 | Benign near-miss session findings | 0 |
 | Case integrity | verified (11 / 11 SHA-256 matches) |
 
-No third-party Go dependencies; no network calls; no telemetry; no execution of anything found in logs or configs.
+Pure-Go dependencies only; no network calls; no telemetry; no execution of anything found in logs or configs.
 
 ## Quick start
 
@@ -111,7 +111,8 @@ From `--home`, AgentIR collects known harness paths if present:
 | `.local/share/opencode/storage/` | OpenCode message exports | session |
 | `.config/opencode/` | OpenCode config | config |
 | `.gemini/sessions/`, `.gemini/settings.json` | Gemini CLI sessions / config | session / config |
-| `.cursor/state.vscdb`, `.cursor/logs/`, `.cursor/cli.json` | Cursor raw artifacts (only with `--include-raw`) | raw |
+| `.cursor/state.vscdb`, `.cursor/logs/`, `.cursor/cli.json` | Cursor raw artifacts (only with `--include-raw`); `state.vscdb` is parsed read-only into the timeline, logs/cli.json stay preserved-only | raw |
+| `.copilot/session-state/` (`events.jsonl`), `.copilot/logs/` | GitHub Copilot CLI session events (parsed), logs (raw, only with `--include-raw`) | session / raw |
 
 You can also collect explicit exports with repeatable `--source PATH` flags. A source file/directory becomes `external/<name>/...`, is tracked with SHA-256, and is parsed when it is a supported telemetry format. Sources can be mixed with `--home`.
 
@@ -145,7 +146,7 @@ agentir analyze cases/laptop-01 --fail-on high --out html --output report.html
 
 - A single positional argument that is a case directory (contains `manifest.json`) is loaded through the verified case path.
 - Otherwise positional arguments are treated as raw files/directories (`.jsonl`, `.ndjson`, `.json`, `.log`, `.txt`) and analyzed directly without a vault.
-- `--format auto|claude|codex|opencode|gemini|generic` overrides auto-detection. For cases, harness hints from the manifest are used unless `--format` is set to a specific format.
+- `--format auto|claude|codex|opencode|gemini|cursor|copilot|generic` overrides auto-detection. For cases, harness hints from the manifest are used unless `--format` is set to a specific format.
 - `--out text|json|jsonl|ocsf|html|markdown` (`ndjson` is an alias for `jsonl`); `--output/-o FILE`; `--no-timeline` omits timeline rows from the report (and makes `jsonl` output empty).
 - `--no-redact` disables secret redaction in report fields only. **Evidence originals in the vault are never changed.**
 - Exit codes: `0` success, `1` usage/runtime/integrity error, `2` findings met `--fail-on` (default `high`; use `--fail-on none` to always exit 0).
@@ -216,7 +217,9 @@ Rules are implemented in [`internal/detect/detect.go`](internal/detect/detect.go
 
 Auto-detection inspects content structure (Claude `message`+`type`, Codex `payload`+`type`, OpenCode `info`+`parts`, Gemini `messages`/`toolCalls`, generic otherwise). Details and examples are in [docs/harness-formats.md](docs/harness-formats.md).
 
-**Cursor note:** Cursor chat data lives in SQLite (`state.vscdb`) and log files. In `v0.1.0`, `--include-raw` collects `.cursor/state.vscdb` and `.cursor/logs/` into the verified vault for preservation and external analysis, but AgentIR **does not query SQLite** and marks these as `raw` artifacts (preserved, not parsed into the timeline). See [Limits and roadmap](#limits-and-roadmap).
+**Cursor note (v0.5.0):** Cursor chat data lives in SQLite (`~/.cursor/state.vscdb`). `--include-raw` collects `state.vscdb` (and `state.vscdb.backup`, logs and CLI config) into the verified vault. AgentIR opens `state.vscdb` in **immutable read-only mode** (`mode=ro&immutable=1`), reads only chat/composer-related `ItemTable` rows (bounded to 5000 rows / 512 KiB per value) and maps bubbles/tool calls (`run_terminal_cmd`, `read_file`, `edit_file`, etc.) to `prompt`, `model_output`, `command`, `file_read`, `file_write`, `file_delete`, `network`, `mcp_call` and `tool_call` events. Logs and `cli.json` remain preserved raw artifacts (not parsed). Passing a `.vscdb` path directly to `agentir analyze` or `--format cursor` works the same way. Non-SQLite "vscdb" files produce a warning and contribute no events.
+
+**Copilot note (v0.5.0):** `agentir collect` picks up `~/.copilot/session-state/` and `~/.copilot/history-session-state/` (e.g. `events.jsonl`). The `copilot` parser maps Copilot CLI events (`session.start`, `user.message`, `assistant.message` + `toolRequests`, `tool.execution_start/complete`, `assistant.turn_end`) and wrapped/SDK exports (`{"events":[...]}`, `{"messages":[...]}`) into canonical events. JSONL Copilot files are auto-detected from their first event line; SDK-style message arrays can be forced with `--format copilot`.
 
 ## Evidence and privacy model
 
@@ -275,8 +278,8 @@ agentir/
 
 **Known limits (alpha):**
 
-- **Cursor SQLite parsing is not implemented.** `state.vscdb` and Cursor logs are collected/hashed as raw evidence only.
-- **Copilot / other harnesses** are not parsed in `v0.1.0`; use `--source` with `--format generic` for JSON/JSONL exports or extend a parser.
+- **Cursor scope.** Only `ItemTable` keys containing `composer`, `chat`, `conversation` or `session` are read from `state.vscdb`; other Cursor tables, logs, `cli.json`, terminal history and non-chat UI state are not parsed. Non-chat keys are skipped.
+- **Copilot scope.** Copilot CLI event streams (`events.jsonl`), wrapped event documents and SDK-style message arrays are parsed; VS Code extension logs and other Copilot surfaces are not parsed.
 - **Harness formats change.** Parsers are tolerant of several shapes, but unrecognized lines are skipped; use `agentir analyze --out json` and warnings to verify what was reconstructed.
 - **No live response.** AgentIR does not collect from endpoints over SSH/EDR, does not acquire memory or disk images, and does not preserve volatile network state. Preserve originals and use proper forensic acquisition for evidence requiring chain-of-custody certification.
 - **Redaction is regex-based.** Custom credential formats may pass through in reports. Use case-vault originals and a handling plan.
@@ -287,7 +290,7 @@ agentir/
 
 **Roadmap:**
 
-- v0.4: Cursor `state.vscdb` reader (read-only SQLite), Copilot/other harness parsers, OTel GenAI span ingestion, signed custody logs.
+- v0.5: OTel GenAI span ingestion inside AgentIR, signed custody logs, Windows event log/shell history helpers.
 - v0.5: Windows event log and shell history artifact collection helpers; case merge across multiple machines; retention/encryption at rest for the evidence vault.
 - v0.6: SIEM integrations, Sigma rule evaluation, YARA-lite content matching, interactive HTML timeline filters.
 - Later: live response collectors over SSH/Velociraptor-style agents, memory/context snapshot reconstruction.

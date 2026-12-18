@@ -55,8 +55,13 @@ var knownPaths = []knownPath{
 	{rel: ".gemini/sessions", harness: "gemini", category: "session"},
 	{rel: ".gemini/settings.json", harness: "gemini", category: "config"},
 	{rel: ".cursor/state.vscdb", harness: "cursor", category: "raw", includeRaw: true},
+	{rel: ".cursor/state.vscdb.backup", harness: "cursor", category: "raw", includeRaw: true},
 	{rel: ".cursor/logs", harness: "cursor", category: "raw", includeRaw: true},
 	{rel: ".cursor/cli.json", harness: "cursor", category: "raw", includeRaw: true},
+	// GitHub Copilot CLI session-state (events.jsonl) and common Copilot agent logs.
+	{rel: ".copilot/session-state", harness: "copilot", category: "session"},
+	{rel: ".copilot/history-session-state", harness: "copilot", category: "session"},
+	{rel: ".copilot/logs", harness: "copilot", category: "raw", includeRaw: true},
 }
 
 type candidate struct {
@@ -101,6 +106,8 @@ func guessHarness(path string) string {
 		return "gemini"
 	case strings.Contains(p, "/.cursor/"):
 		return "cursor"
+	case strings.Contains(p, "/.copilot/") || strings.Contains(strings.ToLower(p), "copilot"):
+		return "copilot"
 	default:
 		return ""
 	}
