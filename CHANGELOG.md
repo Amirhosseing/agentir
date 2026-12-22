@@ -4,6 +4,10 @@ All notable changes to AgentIR are documented here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Changed
+
+- Release workflow now attests every archive and `checksums.txt` with GitHub build provenance (`actions/attest-build-provenance`, keyless OIDC); verify a downloaded archive with `gh attestation verify <archive> --repo Amirhosseing/agentir` (applies to releases tagged after this change).
+
 ### Planned
 
 - Sigma-lite rule evaluation and YARA-lite content matching.
