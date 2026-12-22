@@ -28,6 +28,8 @@ type Manifest struct {
 	SourceRoot string     `json:"source_root,omitempty"`
 	Files      []Artifact `json:"files"`
 	Tool       string     `json:"tool,omitempty"`
+	// MergedFrom lists the source case directories of a merged case (additive, v0.6.0).
+	MergedFrom []string `json:"merged_from,omitempty"`
 }
 
 // Artifact is one hashed evidence file inside the vault.
@@ -40,6 +42,10 @@ type Artifact struct {
 	Harness      string `json:"harness"`
 	Category     string `json:"category"`
 	CollectedAt  string `json:"collected_at"`
+	// Provenance fields for artifacts copied by `agentir merge` (additive, v0.6.0).
+	SourceCase       string   `json:"source_case,omitempty"`
+	SourceArtifactID string   `json:"source_artifact_id,omitempty"`
+	MergedFrom       []string `json:"merged_from,omitempty"`
 }
 
 // CustodyEntry is one line in the append-only custody log.

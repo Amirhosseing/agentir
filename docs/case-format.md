@@ -40,6 +40,32 @@ cases/laptop-01/
 }
 ```
 
+Merged cases (`agentir merge`, v0.6.0) add optional fields, omitted by plain `collect`:
+
+```json
+{
+  "schema": "agentir.case/v1",
+  "created_at": "2026-12-22T12:00:00Z",
+  "tool": "agentir",
+  "merged_from": ["cases/laptop-01", "cases/laptop-02"],
+  "files": [
+    {
+      "id": "EV-0001",
+      "original_path": "/home/dev/.claude/projects/.../session.jsonl",
+      "evidence_path": "laptop-01-1a2b3c/claude/projects/.../session.jsonl",
+      "sha256": "2d923945…",
+      "size": 1345,
+      "harness": "claude",
+      "category": "session",
+      "collected_at": "2026-12-22T12:00:00Z",
+      "source_case": "cases/laptop-01",
+      "source_artifact_id": "EV-0005",
+      "merged_from": ["cases/laptop-02#EV-0005"]
+    }
+  ]
+}
+```
+
 | Field | Meaning |
 |---|---|
 | `schema` | Always `agentir.case/v1` |
@@ -53,6 +79,9 @@ cases/laptop-01/
 | `harness` | `claude`, `codex`, `opencode`, `gemini`, `cursor` or empty for custom sources |
 | `category` | `session` (parsed), `config` (preserved, not parsed), `raw` (preserved, not parsed), `custom` (parsed) |
 | `collected_at` | Per-artifact RFC3339 UTC timestamp |
+| `merged_from` (manifest, optional) | Source case directories merged into this case (sorted, forward slashes) |
+| `source_case` / `source_artifact_id` (artifact, optional) | Source case directory and original artifact ID the copy came from in a merged case |
+| `merged_from` (artifact, optional) | Extra provenance references `<source-case>#<artifact-id>` for byte-identical duplicates that were deduplicated into this artifact |
 
 ### Evidence path sanitization
 
@@ -68,10 +97,10 @@ cases/laptop-01/
 
 | Category | Collected from | Parsed into timeline? |
 |---|---|---|
-| `session` | Claude/Codex/OpenCode/Gemini session or history files | Yes, when harness is recognized |
+| `session` | Claude/Codex/OpenCode/Gemini/Copilot session or history files; Windows PowerShell 5.x/7 PSReadLine `ConsoleHost_history.txt` | Yes, when harness is recognized |
 | `config` | Harness settings files (Claude settings, Codex config, Gemini settings, OpenCode config) | No — preserved as context evidence; a warning is emitted |
 | `raw` | Cursor `state.vscdb`, Cursor logs, Cursor CLI config (`--include-raw`) | No — preserved for external analysis; a warning is emitted |
-| `custom` | Explicit `--source` files/directories | Yes, using content auto-detection or `--format` |
+| `custom` | Explicit `--source` files/directories (including OTLP GenAI exports and Windows event log JSON/XML exports) | Yes, using content auto-detection or `--format` |
 
 ## custody.jsonl
 
@@ -87,12 +116,12 @@ Each line is a JSON object. The file is append-only; `collect` writes it once fo
 |---|---|
 | `seq` | Monotonic sequence starting at 1 |
 | `time` | RFC3339 UTC timestamp |
-| `action` | `case_created`, `artifact_collected`, `manifest_written` |
-| `artifact_id`, `evidence_path`, `sha256` | Present for `artifact_collected` |
+| `action` | `case_created`, `case_merged`, `artifact_collected`, `artifact_deduplicated`, `manifest_written` (`case_merged`/`artifact_deduplicated` only in merged cases) |
+| `artifact_id`, `evidence_path`, `sha256` | Present for `artifact_collected`/`artifact_deduplicated`; `case_merged` stores the source manifest's SHA-256 |
 | `actor` | `--actor`, defaulting to the OS username |
 | `note` | Free-text context |
 
-`verify` and `analyze` do **not** append to the custody log in `v0.1.0`; the log proves what was collected, not who later analyzed it. If you need analysis events recorded, archive the report alongside the case and document it in your case management system.
+`verify` and `analyze` do **not** append to the custody log; the log records collection (and, for merged cases, the merge provenance entries) but not later analysis. If you need analysis events recorded, archive the report alongside the case and document it in your case management system. `merge` never modifies source cases and writes a new custody log for the output case.
 
 ## Collection behavior
 
@@ -109,6 +138,21 @@ Each line is a JSON object. The file is append-only; `collect` writes it once fo
 9. Artifacts are sorted by evidence path before ID assignment, so repeated collections with the same filters produce equivalent IDs.
 10. `--now TIME` fixes the timestamp for reproducible manifests/tests.
 
+## Merging cases (`agentir merge`)
+
+`agentir merge --case OUT [--now TIME] [--actor NAME] <source-case-dir>...` creates a new case from one or more collected cases (e.g. one per machine):
+
+1. `OUT` must be absent or empty and must not be inside any source case; source paths are canonicalized and duplicate source cases are rejected.
+2. Every source case is loaded with the strict manifest parser and verified (`Verify`: SHA-256, size, unlisted files). Any integrity failure aborts before `OUT` is created; sources are never modified.
+3. Source cases are sorted by their canonical path and assigned a deterministic evidence namespace `<slug(basename)>-<first 6 hex of SHA-256(canonical path)>` (collision suffix `-2`, … if needed). Each artifact is placed at `evidence/<label>/<source evidence_path>`.
+4. Artifacts are sorted by merged evidence path; byte-identical artifacts (same SHA-256 and size) are copied once. The first occurrence keeps its own provenance and gains `merged_from` entries (`<source-case>#<source-artifact-id>`) for every deduplicated copy; `artifact_deduplicated` custody entries reference the surviving artifact.
+5. Each copied file is re-hashed while streaming; a hash/size mismatch against the verified source manifest aborts the merge.
+6. New IDs `EV-0001…` are assigned in merged evidence-path order. `original_path`, `sha256`, `size`, `harness` and `category` are preserved; `collected_at` is the merge time, and `source_case`/`source_artifact_id` record provenance.
+7. The merged manifest has `merged_from` (sorted source paths) and is written with `custody.jsonl` (`case_created`, one `case_merged` per source with the source manifest SHA-256, artifact/dedup entries, `manifest_written`). The merged case verifies and analyzes like any collected case.
+8. Detached signatures are not copied or re-verified: the merged manifest is a new file, so run `agentir sign OUT --key …` if you pin a public key.
+
+Merging is deterministic for the same source paths, arguments and `--now` timestamp, independent of source argument order.
+
 ## Verification algorithm
 
 `agentir verify <case>`:
@@ -124,8 +168,7 @@ Each line is a JSON object. The file is append-only; `collect` writes it once fo
 ## Threat model notes
 
 - **Hashes prove integrity, not origin.** A case created from tampered source logs faithfully records the tampered logs. Preserve originals and compare with independent sources.
-- **The manifest is not signed.** Anyone who can rewrite both evidence and manifest can produce a self-consistent case. For stronger provenance, archive the case creation report or hash the `manifest.json` digest into an external immutable system.
+- **The manifest is unsigned unless you sign it.** Since v0.3.0 `agentir sign` writes a detached Ed25519 signature (`manifest.json.sig`) and `verify`/`analyze --public-key` check it; the custody log itself is not signed. Anyone who can rewrite evidence, manifest and signature key trust can still produce a self-consistent case. For stronger provenance, pin the public key and archive verification output.
+- **Merged cases are new cases.** `merge` preserves hashes/provenance from verified sources, but the merged manifest and custody log are new files. Carry over trust explicitly (re-sign and re-verify); source signatures are not re-checked by `merge`.
 - **Case directories contain sensitive data.** Usage logs, prompts, commands and file paths may include secrets or personal data. Store cases with restrictive permissions and retention controls. Report redaction is not a substitute for vault protection.
 - **No secure erase.** Deleting a case does not securely wipe files on SSDs or journaling filesystems.
-
-Roadmap: signed case manifests (Ed25519) and `verify --public-key`.

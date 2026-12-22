@@ -10,14 +10,17 @@ import (
 
 // Formats supported by the trace parsers.
 const (
-	FormatAuto     = "auto"
-	FormatClaude   = "claude"
-	FormatCodex    = "codex"
-	FormatOpenCode = "opencode"
-	FormatGemini   = "gemini"
-	FormatCursor   = "cursor"
-	FormatCopilot  = "copilot"
-	FormatGeneric  = "generic"
+	FormatAuto       = "auto"
+	FormatClaude     = "claude"
+	FormatCodex      = "codex"
+	FormatOpenCode   = "opencode"
+	FormatGemini     = "gemini"
+	FormatCursor     = "cursor"
+	FormatCopilot    = "copilot"
+	FormatOTel       = "otel"
+	FormatPowerShell = "powershell"
+	FormatWinEvent   = "winevent"
+	FormatGeneric    = "generic"
 )
 
 // Options controls parsing, redaction and clipping.

@@ -62,6 +62,9 @@ var knownPaths = []knownPath{
 	{rel: ".copilot/session-state", harness: "copilot", category: "session"},
 	{rel: ".copilot/history-session-state", harness: "copilot", category: "session"},
 	{rel: ".copilot/logs", harness: "copilot", category: "raw", includeRaw: true},
+	// Windows PowerShell PSReadLine command history (Windows PowerShell 5.x and PowerShell 7+).
+	{rel: "AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt", harness: "powershell", category: "session"},
+	{rel: "AppData/Roaming/Microsoft/PowerShell/PSReadLine/ConsoleHost_history.txt", harness: "powershell", category: "session"},
 }
 
 type candidate struct {
@@ -108,6 +111,10 @@ func guessHarness(path string) string {
 		return "cursor"
 	case strings.Contains(p, "/.copilot/") || strings.Contains(strings.ToLower(p), "copilot"):
 		return "copilot"
+	case strings.Contains(p, "consolehost_history.txt") || strings.Contains(p, "psreadline"):
+		return "powershell"
+	case strings.Contains(p, "/winevt/") || strings.Contains(p, "winevent") || strings.Contains(p, "winlog") || strings.Contains(p, "eventlog") || strings.Contains(p, "wevtutil"):
+		return "winevent"
 	default:
 		return ""
 	}

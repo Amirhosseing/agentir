@@ -1,0 +1,56 @@
+{
+  "resourceLogs": [
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "otel-log-agent"}}
+        ]
+      },
+      "scopeLogs": [
+        {
+          "scope": {"name": "genai-logs"},
+          "logRecords": [
+            {
+              "timeUnixNano": "1797415200000000000",
+              "traceId": "7cf92f3577b34da6a3ce929d0e0e4739",
+              "body": {"stringValue": "Run the tests"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "gen_ai.user.message"}},
+                {"key": "gen_ai.conversation.id", "value": {"stringValue": "otel-log-sess"}}
+              ]
+            },
+            {
+              "timeUnixNano": "1797415201000000000",
+              "traceId": "7cf92f3577b34da6a3ce929d0e0e4739",
+              "body": {"stringValue": "Sure, running the test suite now."},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "gen_ai.assistant.message"}},
+                {"key": "gen_ai.conversation.id", "value": {"stringValue": "otel-log-sess"}}
+              ]
+            },
+            {
+              "timeUnixNano": "1797415202000000000",
+              "traceId": "8cf92f3577b34da6a3ce929d0e0e473a",
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "gen_ai.client.inference.operation.details"}},
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "gpt-4o-mini"}},
+                {"key": "gen_ai.conversation.id", "value": {"stringValue": "otel-log-sess-2"}},
+                {"key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"user\",\"content\":\"Check the config\"}]"}},
+                {"key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"content\":\"Config looks fine.\"}]"}}
+              ]
+            },
+            {
+              "timeUnixNano": "1797415203000000000",
+              "body": {"stringValue": "upstream timeout"},
+              "attributes": [
+                {"key": "event.name", "value": {"stringValue": "exception"}},
+                {"key": "gen_ai.conversation.id", "value": {"stringValue": "otel-log-sess-2"}}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

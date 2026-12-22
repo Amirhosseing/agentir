@@ -56,7 +56,7 @@ Findings are ordered by severity (critical → high → medium → low), then ti
 - **Triggers on:** `command` matching:
   - `curl`/`wget`/`fetch`/`Invoke-WebRequest` piped to a shell (including `sudo`),
   - `bash -c "$(curl …)"`,
-  - `Invoke-WebRequest … | iex`,
+  - `Invoke-WebRequest`/`Invoke-RestMethod`/`iwr`/`irm … | iex`/`Invoke-Expression`,
   - `base64`/`base32`/`xxd -d` decoded and piped to a shell,
   - `echo <32+ base64 chars> | base64 -d … | sh`,
   - encoded PowerShell (`-EncodedCommand`, `-enc`, `-e` + base64).
@@ -150,6 +150,7 @@ Findings are ordered by severity (critical → high → medium → low), then ti
 
 - Rules evaluate redacted, clipped report text. The evidence vault keeps the raw originals; rules do not depend on redacted secret values (they match behavior/paths).
 - Commands are matched case-insensitively with bounded quantifiers (`[^\n]{0,320}`) to limit work on long lines.
+- Command rules evaluate commands from every parser that emits `command` events, including Windows PowerShell PSReadLine history (v0.6.0), Windows event log process-creation/script-block records (Security 4688, Sysmon 1, PowerShell 4104/4103) and OTel `execute_tool` command spans. PowerShell cmdlets are only matched where the rules above list them (e.g. `Remove-Item` is not treated as `rm`); review `win_event`/`command` timeline entries for Windows-specific tradecraft.
 - IR-003, IR-004, IR-009 and IR-001's command rule are evaluated in sequence for a command event with `continue` after the first of IR-003/IR-004/IR-009 matches; a command that is both a download-exec and an upload is reported only once (as download-exec). Use the JSON timeline for full command inspection.
 - Findings are heuristics. Every finding lists a recommended next step; validate against host/cloud telemetry before concluding compromise.
 

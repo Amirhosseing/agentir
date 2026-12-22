@@ -56,6 +56,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitOK
 	case "collect":
 		return cmdCollect(rest, stdout, stderr)
+	case "merge":
+		return cmdMerge(rest, stdout, stderr)
 	case "keygen":
 		return cmdKeygen(rest, stdout, stderr)
 	case "sign":
@@ -83,6 +85,7 @@ Usage:
 
 Commands:
   collect     Read-only collect agent artifacts into a hashed evidence case
+  merge       Merge multiple verified cases from different machines into a new case
   keygen      Generate an Ed25519 key pair for signing case manifests
   sign        Sign a case manifest.json with an Ed25519 private key
   verify      Verify evidence SHA-256 hashes, flag unlisted files and optionally verify a manifest signature
@@ -97,6 +100,9 @@ Examples:
 
   # Collect explicit export files/directories as external artifacts
   agentir collect --source exports/agent-logs --case cases/export-01
+
+  # Merge cases collected on several machines into one verified case
+  agentir merge cases/laptop-01 cases/laptop-02 --case cases/combined
 
   # Verify integrity, then analyze a verified case (auto-verifies case dirs)
   agentir verify cases/laptop-01
@@ -118,7 +124,9 @@ Examples:
 Supported harness formats:
   claude (Claude Code JSONL + history), codex (Codex CLI rollout JSONL + history),
   opencode (message exports), gemini (session exports), cursor (state.vscdb SQLite, read-only),
-  copilot (Copilot CLI events.jsonl / session exports), generic (JSON/JSONL aliases)
+  copilot (Copilot CLI events.jsonl / session exports), otel (OTLP JSON traces/logs with
+  gen_ai.*/MCP attributes), powershell (PSReadLine ConsoleHost_history.txt),
+  winevent (Windows event log JSON/XML exports), generic (JSON/JSONL aliases)
 
 Exit codes:
   0  success
@@ -285,6 +293,75 @@ func cmdCollect(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "warning: %s\n", w)
 	}
 	fmt.Fprintf(stderr, "agentir: collected %d artifact(s) into %s; next: agentir verify %s && agentir analyze %s\n", len(res.Manifest.Files), res.CaseDir, res.CaseDir, res.CaseDir)
+	return exitOK
+}
+
+// ---------- merge ----------
+
+func cmdMerge(args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("merge", stderr)
+	caseDir := fs.String("case", "", "new merged case directory to create (required; must be empty or absent)")
+	nowFlag := fs.String("now", "", "fixed RFC3339 timestamp (for reproducible cases/tests)")
+	actor := fs.String("actor", "", "custodian name recorded in the custody log")
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: agentir merge --case OUT [flags] <source-case-dir>...")
+		fs.PrintDefaults()
+	}
+	positional, code, err := parseCommand(fs, args)
+	if err != nil {
+		if code == exitOK {
+			return exitOK
+		}
+		return fail(stderr, err)
+	}
+	if strings.TrimSpace(*caseDir) == "" {
+		fs.Usage()
+		return fail(stderr, fmt.Errorf("--case is required"))
+	}
+	if len(positional) == 0 {
+		fs.Usage()
+		return fail(stderr, fmt.Errorf("at least one source case directory is required"))
+	}
+	var fixedNow func() time.Time
+	if strings.TrimSpace(*nowFlag) != "" {
+		t, err := time.Parse(time.RFC3339, *nowFlag)
+		if err != nil {
+			return fail(stderr, fmt.Errorf("invalid --now %q: %w", *nowFlag, err))
+		}
+		fixedNow = func() time.Time { return t }
+	}
+	if *actor == "" {
+		*actor = "agentir merge"
+		if u := os.Getenv("USERNAME"); u != "" {
+			*actor = u
+		} else if u := os.Getenv("USER"); u != "" {
+			*actor = u
+		}
+	}
+	res, err := evidence.Merge(evidence.MergeOptions{
+		CaseDir: *caseDir,
+		Sources: positional,
+		Now:     fixedNow,
+		Actor:   *actor,
+	})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintf(stdout, "Case merged:    %s\n", res.CaseDir)
+	fmt.Fprintf(stdout, "Source cases:   %d\n", res.SourceCount)
+	fmt.Fprintf(stdout, "Artifacts:      %d (%d duplicate(s) deduplicated)\n", len(res.Manifest.Files), res.Duplicates)
+	fmt.Fprintf(stdout, "Evidence:       %s\n", filepath.ToSlash(res.EvidenceDir))
+	fmt.Fprintf(stdout, "Manifest:       %s\n", filepath.ToSlash(evidence.ManifestPath(res.CaseDir)))
+	fmt.Fprintf(stdout, "Custody log:    %s\n\n", filepath.ToSlash(filepath.Join(res.CaseDir, evidence.CustodyFile)))
+	fmt.Fprintf(stdout, "%-7s %-9s %-30s %-24s %s\n", "ID", "CATEGORY", "HARNESS", "SOURCE", "EVIDENCE PATH")
+	for _, a := range res.Manifest.Files {
+		src := emptyDash(a.SourceCase)
+		if len(a.MergedFrom) > 0 {
+			src += fmt.Sprintf(" (+%d dup)", len(a.MergedFrom))
+		}
+		fmt.Fprintf(stdout, "%-7s %-9s %-30s %-24s %s\n", a.ID, a.Category, emptyDash(a.Harness), src, a.EvidencePath)
+	}
+	fmt.Fprintf(stderr, "agentir: merged %d artifact(s) from %d case(s) into %s; next: agentir verify %s && agentir analyze %s\n", len(res.Manifest.Files), res.SourceCount, res.CaseDir, res.CaseDir, res.CaseDir)
 	return exitOK
 }
 
@@ -539,7 +616,7 @@ func rawAnalysis(targets []string, opt trace.Options, maxFileBytes int64) ([]tra
 				return nil
 			}
 			switch strings.ToLower(filepath.Ext(p)) {
-			case ".jsonl", ".ndjson", ".json", ".log", ".txt":
+			case ".jsonl", ".ndjson", ".json", ".log", ".txt", ".xml":
 				add(p)
 			case ".vscdb", ".db", ".sqlite", ".sqlite3":
 				if trace.IsSQLiteFile(p) {
@@ -553,7 +630,7 @@ func rawAnalysis(targets []string, opt trace.Options, maxFileBytes int64) ([]tra
 		}
 	}
 	if len(files) == 0 {
-		return nil, nil, 0, "", fmt.Errorf("no supported raw telemetry files found (want .jsonl, .ndjson, .json, .log, .txt or a SQLite state.vscdb)")
+		return nil, nil, 0, "", fmt.Errorf("no supported raw telemetry files found (want .jsonl, .ndjson, .json, .log, .txt, .xml or a SQLite state.vscdb)")
 	}
 	sort.Slice(files, func(i, j int) bool { return strings.ToLower(files[i]) < strings.ToLower(files[j]) })
 	var sources []trace.Source
@@ -609,7 +686,7 @@ func renderReport(rep report.Report, format string) (string, error) {
 
 func cmdAnalyze(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("analyze", stderr)
-	format := fs.String("format", trace.FormatAuto, "input format: auto, claude, codex, opencode, gemini, cursor, copilot, generic")
+	format := fs.String("format", trace.FormatAuto, "input format: auto, claude, codex, opencode, gemini, cursor, copilot, otel, powershell, winevent, generic")
 	outFmt := fs.String("out", "text", "output format: text, json, jsonl, ocsf, html, markdown")
 	output := fs.String("output", "", "write report to file instead of stdout")
 	fs.StringVar(output, "o", "", "write report to file (alias for --output)")
@@ -643,7 +720,7 @@ func cmdAnalyze(args []string, stdout, stderr io.Writer) int {
 	}
 	f := strings.ToLower(strings.TrimSpace(*format))
 	switch f {
-	case "", "auto", "claude", "codex", "opencode", "gemini", "cursor", "copilot", "generic":
+	case "", "auto", "claude", "codex", "opencode", "gemini", "cursor", "copilot", "otel", "otlp", "powershell", "pwsh", "psreadline", "winevent", "winlog", "windows-eventlog", "eventlog", "windows", "generic":
 	default:
 		return fail(stderr, fmt.Errorf("invalid --format %q", *format))
 	}

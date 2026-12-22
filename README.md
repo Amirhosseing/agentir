@@ -34,7 +34,7 @@ Findings: 26  (critical 8, high 15, medium 3, low 0)
 
 ## Project status
 
-**Alpha (`v0.5.0`).** Offline collection, SHA-256 evidence vault, custody log, integrity verification, Ed25519 detached manifest signing, six harness parsers (Claude Code, Codex, OpenCode, Gemini CLI, Cursor `state.vscdb` read-only SQLite, GitHub Copilot CLI) plus generic JSON/JSONL, 14 forensic detections, a reconstructed timeline, and text/JSON/JSONL/OCSF/HTML/Markdown reports are implemented and tested.
+**Alpha (`v0.6.0`).** Offline collection, SHA-256 evidence vault, custody log, integrity verification, Ed25519 detached manifest signing, nine harness parsers (Claude Code, Codex, OpenCode, Gemini CLI, Cursor `state.vscdb` read-only SQLite, GitHub Copilot CLI, OTel GenAI OTLP JSON traces/logs, Windows PowerShell PSReadLine history, Windows event log JSON/XML exports) plus generic JSON/JSONL, 14 forensic detections, a reconstructed timeline, multi-case merge, interactive HTML timeline filters, and text/JSON/JSONL/OCSF/HTML/Markdown reports are implemented and tested.
 
 Demo self-test (`agentir doctor`) on the synthetic case:
 
@@ -48,7 +48,7 @@ Demo self-test (`agentir doctor`) on the synthetic case:
 | Benign near-miss session findings | 0 |
 | Case integrity | verified (11 / 11 SHA-256 matches) |
 
-Pure-Go dependencies only; no network calls; no telemetry; no execution of anything found in logs or configs.
+Pure-Go only (new v0.6.0 features use the standard library; the v0.5.0 Cursor SQLite parser keeps its pure-Go `modernc.org/sqlite` driver); no network calls; no telemetry; no execution of anything found in logs or configs.
 
 ## Quick start
 
@@ -86,6 +86,13 @@ go test ./...
 
 # Analyze a raw export without creating a case vault
 ./bin/agentir analyze ./exports/session.jsonl --fail-on none
+
+# Analyze OTLP GenAI traces/logs or Windows forensic exports directly
+./bin/agentir analyze ./exports/otel-traces.json --fail-on none
+./bin/agentir analyze ./exports/winlog.xml --fail-on none
+
+# Merge verified cases collected on multiple machines into one case
+./bin/agentir merge cases/laptop-01 cases/laptop-02 --case cases/combined
 ```
 
 On Windows PowerShell, use `.\bin\agentir.exe`.
@@ -113,8 +120,10 @@ From `--home`, AgentIR collects known harness paths if present:
 | `.gemini/sessions/`, `.gemini/settings.json` | Gemini CLI sessions / config | session / config |
 | `.cursor/state.vscdb`, `.cursor/logs/`, `.cursor/cli.json` | Cursor raw artifacts (only with `--include-raw`); `state.vscdb` is parsed read-only into the timeline, logs/cli.json stay preserved-only | raw |
 | `.copilot/session-state/` (`events.jsonl`), `.copilot/logs/` | GitHub Copilot CLI session events (parsed), logs (raw, only with `--include-raw`) | session / raw |
+| `AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt`, `AppData/Roaming/Microsoft/PowerShell/PSReadLine/ConsoleHost_history.txt` | Windows PowerShell 5.x / PowerShell 7+ command history (parsed into `command` events) | session |
+| explicit `--source` exports | Windows event log JSON/XML exports, OTLP GenAI JSON/JSONL exports, other custom telemetry (auto-detected) | custom |
 
-You can also collect explicit exports with repeatable `--source PATH` flags. A source file/directory becomes `external/<name>/...`, is tracked with SHA-256, and is parsed when it is a supported telemetry format. Sources can be mixed with `--home`.
+You can also collect explicit exports with repeatable `--source PATH` flags. A source file/directory becomes `external/<name>/...`, is tracked with SHA-256, and is parsed when it is a supported telemetry format. Sources can be mixed with `--home`. Windows event log exports (`wevtutil /f:json|xml`, `Get-WinEvent | ConvertTo-Json`, or exported `<Events>` XML) are collected this way because Windows does not keep them at a fixed home path; AgentIR does not parse the binary `.evtx` format.
 
 Collection rules:
 
@@ -145,8 +154,8 @@ agentir analyze cases/laptop-01 --fail-on high --out html --output report.html
 ```
 
 - A single positional argument that is a case directory (contains `manifest.json`) is loaded through the verified case path.
-- Otherwise positional arguments are treated as raw files/directories (`.jsonl`, `.ndjson`, `.json`, `.log`, `.txt`) and analyzed directly without a vault.
-- `--format auto|claude|codex|opencode|gemini|cursor|copilot|generic` overrides auto-detection. For cases, harness hints from the manifest are used unless `--format` is set to a specific format.
+- Otherwise positional arguments are treated as raw files/directories (`.jsonl`, `.ndjson`, `.json`, `.log`, `.txt`, `.xml`, or a SQLite `state.vscdb`) and analyzed directly without a vault.
+- `--format auto|claude|codex|opencode|gemini|cursor|copilot|otel|powershell|winevent|generic` overrides auto-detection (`otlp`, `pwsh`/`psreadline`, `winlog`/`eventlog`/`windows` are accepted aliases). For cases, harness hints from the manifest are used unless `--format` is set to a specific format.
 - `--out text|json|jsonl|ocsf|html|markdown` (`ndjson` is an alias for `jsonl`); `--output/-o FILE`; `--no-timeline` omits timeline rows from the report (and makes `jsonl` output empty).
 - `--no-redact` disables secret redaction in report fields only. **Evidence originals in the vault are never changed.**
 - Exit codes: `0` success, `1` usage/runtime/integrity error, `2` findings met `--fail-on` (default `high`; use `--fail-on none` to always exit 0).
@@ -157,7 +166,7 @@ agentir analyze cases/laptop-01 --fail-on high --out html --output report.html
 - `json` report: full machine-readable summary, case manifest, findings and redacted timeline events.
 - `jsonl` report: timeline export with one canonical, chronologically sorted, redacted/clipped event object per line for SIEM or timeline ingestion; findings remain in the `json`/`ocsf`/`html`/`markdown` reports.
 - `ocsf` report: OCSF 1.3 Detection Finding (`class_uid` 2004) JSON array of findings with severity IDs, evidence data (summary, evidence text, event/session IDs, agent) and an `unmapped` block for rule ID, tags, recommendation and case/signature metadata.
-- `html` report: self-contained dark report with severity counts, finding cards and timeline table; all untrusted fields are auto-escaped.
+- `html` report: self-contained dark report with severity counts, finding cards and timeline table, plus a client-side filter bar (free-text search, severity, agent, event type, reset, visible counts). The inline JavaScript only toggles rows/cards using escaped `data-*` attributes; there are no external assets, network calls or `eval`. All untrusted fields are auto-escaped.
 - `markdown` report: summary tables, findings and timeline for tickets or PR comments.
 
 ## Commands
@@ -165,6 +174,7 @@ agentir analyze cases/laptop-01 --fail-on high --out html --output report.html
 | Command | Purpose |
 |---|---|
 | `agentir collect` | Create a new case, copy artifacts read-only, hash them, write manifest + custody log |
+| `agentir merge --case OUT <case-dir...>` | Verify source cases, then merge them into a new case with namespaced evidence, preserved hashes/provenance and content deduplication |
 | `agentir keygen` | Generate an Ed25519 key pair for manifest signing (refuses to overwrite existing keys) |
 | `agentir sign <case> --key PRIV` | Sign `manifest.json` into a detached `manifest.json.sig` |
 | `agentir verify <case>` | Recompute hashes, flag missing/tampered/unlisted files; `--public-key` also verifies the manifest signature |
@@ -213,13 +223,22 @@ Rules are implemented in [`internal/detect/detect.go`](internal/detect/detect.go
 | `codex` | Codex CLI rollout JSONL (`~/.codex/sessions/**/*.jsonl`) and `history.jsonl` | session metadata, user/assistant messages, shell function calls (argv unwrapped), apply_patch file writes, web search network events, tool outputs, MCP calls |
 | `opencode` | OpenCode message export: JSON array, `{messages:[...]}` or JSONL with `info`/`parts` | prompts, assistant text, bash/read/write/fetch/websearch/tool calls, MCP calls, tool outputs as `tool_result` events |
 | `gemini` | Gemini CLI session export: `{messages:[...]}`, JSON array or JSONL with `role`/`type` and `toolCalls` | prompts, model output, `run_shell_command`, `read_file`, `write_file`/`replace`, `web_fetch`/`google_web_search`, MCP calls, tool results |
+| `otel` (v0.6.0) | OTLP JSON trace exports (`resourceSpans`), log exports (`resourceLogs`) and JSONL span/log streams | GenAI chat/completion messages (`gen_ai.input.messages` / `gen_ai.output.messages`, legacy prompt/completion events), `execute_tool` spans mapped to `command`, `file_read`, `file_write`, `file_delete`, `network`, `mcp_call` or `tool_call` plus `tool_result`, MCP `tools/call`/resource/prompt spans to `mcp_call`, span errors/exceptions to `error` |
+| `powershell` (v0.6.0) | PSReadLine `ConsoleHost_history.txt` (UTF-8 or UTF-16 with BOM) | one `command` event per non-empty history line (no timestamps in PSReadLine history; events stay in file order) |
+| `winevent` (v0.6.0) | Windows event log exports: `wevtutil /f:json`, `Get-WinEvent \| ConvertTo-Json`, `wevtutil /f:xml` / `<Events>` XML (UTF-8/UTF-16) | process-creation and PowerShell script-block events with command text → `command` (+ `cwd` / provider in `tool`); PowerShell engine start → `session_start`; other records → `win_event` with message/data summary |
 | `generic` | JSON object/array/JSONL with canonical aliases | `command`, `file_read`, `file_write`, `network`, `mcp_call`, `tool_call`, `tool_result`, `prompt`, `model_output`, `error` |
 
-Auto-detection inspects content structure (Claude `message`+`type`, Codex `payload`+`type`, OpenCode `info`+`parts`, Gemini `messages`/`toolCalls`, generic otherwise). Details and examples are in [docs/harness-formats.md](docs/harness-formats.md).
+Auto-detection inspects content structure (Claude `message`+`type`, Codex `payload`+`type`, OpenCode `info`+`parts`, Gemini `messages`/`toolCalls`, Copilot event types, OTLP `resourceSpans`/`resourceLogs`/span shapes, Windows event `Event`/`System`/`Events` JSON or `<Event>` XML; PSReadLine history by `ConsoleHost_history.txt` path/harness hint, generic otherwise). Details and examples are in [docs/harness-formats.md](docs/harness-formats.md).
 
 **Cursor note (v0.5.0):** Cursor chat data lives in SQLite (`~/.cursor/state.vscdb`). `--include-raw` collects `state.vscdb` (and `state.vscdb.backup`, logs and CLI config) into the verified vault. AgentIR opens `state.vscdb` in **immutable read-only mode** (`mode=ro&immutable=1`), reads only chat/composer-related `ItemTable` rows (bounded to 5000 rows / 512 KiB per value) and maps bubbles/tool calls (`run_terminal_cmd`, `read_file`, `edit_file`, etc.) to `prompt`, `model_output`, `command`, `file_read`, `file_write`, `file_delete`, `network`, `mcp_call` and `tool_call` events. Logs and `cli.json` remain preserved raw artifacts (not parsed). Passing a `.vscdb` path directly to `agentir analyze` or `--format cursor` works the same way. Non-SQLite "vscdb" files produce a warning and contribute no events.
 
 **Copilot note (v0.5.0):** `agentir collect` picks up `~/.copilot/session-state/` and `~/.copilot/history-session-state/` (e.g. `events.jsonl`). The `copilot` parser maps Copilot CLI events (`session.start`, `user.message`, `assistant.message` + `toolRequests`, `tool.execution_start/complete`, `assistant.turn_end`) and wrapped/SDK exports (`{"events":[...]}`, `{"messages":[...]}`) into canonical events. JSONL Copilot files are auto-detected from their first event line; SDK-style message arrays can be forced with `--format copilot`.
+
+**OTel GenAI note (v0.6.0):** `agentir analyze exports/otel.json --format otel` (or auto-detected) decodes OTLP JSON `AnyValue` attributes, resources, scopes, spans, span events and log records using `gen_ai.*` and MCP semantic conventions. Session IDs come from `gen_ai.conversation.id`, `gen_ai.session.id` or `mcp.session.id`; otherwise the trace ID is used and a conversation ID discovered on an earlier span is propagated to later spans with the same trace ID. Agent names come from `gen_ai.agent.name`, then `service.name`, then `otel`. All text fields are redacted/clipped by the usual rules. OTel protobuf/binary exports and metrics are not parsed.
+
+**Windows note (v0.6.0):** `collect --home` picks up PSReadLine history for Windows PowerShell and PowerShell 7. PSReadLine history has no timestamps; each non-empty line becomes a `command` event attributed to `powershell` and is evaluated by the normal command detections. Windows event log JSON/XML exports can be analyzed directly (including `.xml` files discovered in a raw directory) or collected with `--source`. Security 4688 / Sysmon 1 process creation and PowerShell 4104/4103 script-block records become `command` events (feeding IR-001/IR-003/IR-009 etc.), PowerShell engine start (400/600/403) becomes `session_start`, and everything else is preserved as `win_event` with `content` carrying the message or a data summary. Named `EventData` values are preferred; positional `Properties`/`Data` arrays are mapped for Sysmon 1, 4688, 4104/4103 and 400/600. Binary `.evtx` files are not parsed.
+
+**Merge note (v0.6.0):** `agentir merge --case OUT [--now TIME] [--actor NAME] <case-dir...>` verifies every source case first (hash, size and unlisted-file checks; tampered sources abort the merge) and refuses a non-empty or in-source output directory. Each source is copied under `evidence/<label>/...`, where `<label>` is `<case-basename>-<6 hex of source path>`; merged artifacts keep their original `original_path`, `sha256`, `size`, `harness` and `category` and gain `source_case`, `source_artifact_id` and (for deduplicated copies) `merged_from` provenance. Byte-identical artifacts (same SHA-256 and size) are copied once and listed in the surviving artifact's `merged_from`. Artifacts are ordered by merged evidence path, IDs are reassigned `EV-0001…`, and the manifest records `merged_from` source cases. `custody.jsonl` adds `case_merged` (source manifest SHA-256) and `artifact_deduplicated` entries. The merged manifest/custody are new files; verify with `agentir verify OUT` and re-sign the merged case if you need a detached signature. Source manifests are not modified.
 
 ## Evidence and privacy model
 
@@ -236,12 +255,13 @@ Read [docs/threat-model.md](docs/threat-model.md) before using AgentIR on real i
 
 ```text
 Harness logs / exports                    Case vault (immutable)
-  Claude Code JSONL ─┐                     evidence/ + manifest.json + custody.jsonl
-  Codex rollouts ────┤                              │
-  OpenCode exports ──┼──► agentir collect ──────────┤
-  Gemini exports ────┤      (read-only copy + SHA-256)
-  raw exports ───────┘                              │
-                                                    ▼
+  Claude/Codex/Copilot ─┐                  evidence/ + manifest.json + custody.jsonl
+  OpenCode/Gemini/Cursor┤                           │
+  OTel GenAI JSON/JSONL┼──► agentir collect ────────┤
+  PowerShell history ──┤      (read-only copy + SHA-256)
+  Windows event exports┘                           │
+                                                   ├──► agentir merge cases... --case combined
+                                                   ▼
                                          agentir verify (SHA-256 + unlisted files)
                                                     │
                                                     ▼
@@ -253,7 +273,7 @@ Harness logs / exports                    Case vault (immutable)
                                               │                                 │
                                               └────────────────┬────────────────┘
                                                                ▼
-                                       text / JSON / JSONL / HTML / Markdown report
+                              text / JSON / JSONL / OCSF / HTML (filters) / Markdown report
 ```
 
 The case vault, manifest, custody log and verification behavior are documented in [docs/case-format.md](docs/case-format.md). The event model and parsers are documented in [docs/harness-formats.md](docs/harness-formats.md).
@@ -264,10 +284,10 @@ The case vault, manifest, custody log and verification behavior are documented i
 agentir/
 ├── cmd/agentir/              # CLI
 ├── internal/
-│   ├── evidence/             # collect, manifest, custody log, SHA-256 verify, safe paths
-│   ├── trace/                # canonical event model, redactor, Claude/Codex/OpenCode/Gemini/generic parsers
+│   ├── evidence/             # collect, merge, manifest, custody log, SHA-256 verify, Ed25519 signing, safe paths (Cursor SQLite parser also uses pure-Go modernc.org/sqlite)
+│   ├── trace/                # canonical event model, redactor, harness parsers (Claude/Codex/OpenCode/Gemini/Cursor/Copilot/OTel/PowerShell/WinEvent/generic)
 │   ├── detect/               # 14 forensic detections + sequence correlation
-│   ├── report/               # text, JSON, JSONL, HTML, Markdown renderers
+│   ├── report/               # text, JSON, JSONL, OCSF, HTML (with client-side filters), Markdown renderers
 │   └── version/
 ├── examples/demo/home/       # synthetic multi-harness incident (with benign near-miss session and Cursor raw artifact)
 ├── docs/                     # case format, harness formats, detections, threat model
@@ -278,22 +298,25 @@ agentir/
 
 **Known limits (alpha):**
 
-- **Cursor scope.** Only `ItemTable` keys containing `composer`, `chat`, `conversation` or `session` are read from `state.vscdb`; other Cursor tables, logs, `cli.json`, terminal history and non-chat UI state are not parsed. Non-chat keys are skipped.
+- **Cursor scope.** Only `ItemTable` keys containing `composer`, `chat`, `conversation` or `session` are read from `state.vscdb`; other Cursor tables, logs, `cli.json`, terminal history and non-chat UI state are not parsed. Non-chat keys are skipped. Cursor parsing keeps the pure-Go `modernc.org/sqlite` module from v0.5.0; v0.6.0 features add no third-party dependencies.
 - **Copilot scope.** Copilot CLI event streams (`events.jsonl`), wrapped event documents and SDK-style message arrays are parsed; VS Code extension logs and other Copilot surfaces are not parsed.
+- **OTel scope.** Only OTLP JSON traces/logs are ingested, not protobuf/binary OTLP or metrics. Coverage focuses on GenAI and MCP semantic conventions (`gen_ai.*`, `mcp.*`, `rpc.*`); conversation IDs are propagated to later spans sharing a trace ID only when an earlier span/log declared one. Unrecognized JSON objects produce warnings. The OTel parser is stdlib-only.
+- **Windows scope.** PowerShell support reads line-oriented PSReadLine `ConsoleHost_history.txt` only (no PowerShell transcripts or timestamps). Event log support reads JSON/XML exports, not binary `.evtx`; positional event-data mapping is limited to Security 4688, Sysmon 1, PowerShell 4104/4103 and 400/600, and unmapped records remain `win_event` with a message/data summary. Windows event log exports have no fixed home path and must be passed via `--source` (or analyzed raw).
+- **Merge scope.** Merge requires verified source cases and writes a new manifest/custody log; source signatures are not re-verified or carried over, so re-sign the merged case if signature pinning is required. Deduplication is exact content matching by SHA-256 and size. Evidence paths are namespaced by source case label; a merged case can itself be merged again, nesting labels.
 - **Harness formats change.** Parsers are tolerant of several shapes, but unrecognized lines are skipped; use `agentir analyze --out json` and warnings to verify what was reconstructed.
 - **No live response.** AgentIR does not collect from endpoints over SSH/EDR, does not acquire memory or disk images, and does not preserve volatile network state. Preserve originals and use proper forensic acquisition for evidence requiring chain-of-custody certification.
 - **Redaction is regex-based.** Custom credential formats may pass through in reports. Use case-vault originals and a handling plan.
-- **Timeline order** uses source timestamps when available; zero-timestamp events appear after timed events (preserving file/line order).
+- **Timeline order** uses source timestamps when available; zero-timestamp events (e.g. PowerShell history commands) appear after timed events (preserving file/line order).
 - **Sequence correlation** covers credential access → network/MCP within 15 minutes in the same session; other cross-event rules are roadmap items.
 - **Usage/telemetry imports** are batch exports, not streaming.
+- **HTML report filters** are client-side static JavaScript over the rendered rows/cards; they are a usability aid, not an access-control boundary — redact before sharing the file.
 - Findings are heuristics with false positives and false negatives; prompt-injection rules match language patterns, not intent.
 
 **Roadmap:**
 
-- v0.5: OTel GenAI span ingestion inside AgentIR, signed custody logs, Windows event log/shell history helpers.
-- v0.5: Windows event log and shell history artifact collection helpers; case merge across multiple machines; retention/encryption at rest for the evidence vault.
-- v0.6: SIEM integrations, Sigma rule evaluation, YARA-lite content matching, interactive HTML timeline filters.
-- Later: live response collectors over SSH/Velociraptor-style agents, memory/context snapshot reconstruction.
+- Sigma-lite rule evaluation and YARA-lite content matching over timeline events and evidence (not implemented in v0.6.0).
+- Signed custody logs, SIEM integrations/shipping, retention and encryption at rest for the evidence vault.
+- Live response collectors over SSH/Velociraptor-style agents; memory/context snapshot reconstruction.
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes.
 

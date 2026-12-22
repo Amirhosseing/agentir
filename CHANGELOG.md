@@ -6,8 +6,30 @@ All notable changes to AgentIR are documented here. The format follows [Keep a C
 
 ### Planned
 
-- OTel GenAI span ingestion inside AgentIR, signed custody logs and SIEM integrations.
-- Case merge across machines, encryption at rest guidance, interactive HTML timeline filters.
+- Sigma-lite rule evaluation and YARA-lite content matching.
+- Signed custody logs, SIEM integrations/shipping and encryption at rest guidance.
+
+## [0.6.0] - 2026-12-22
+
+### Added
+
+- **OTel GenAI span/log ingestion** (`internal/trace/otel.go`, `--format otel` / `otlp`, auto-detected): parses OTLP JSON trace (`resourceSpans`) and log (`resourceLogs`) exports plus JSONL span/log streams with `gen_ai.*` and MCP (`mcp.*`, `rpc.*`) semantic-convention attributes. Decodes OTLP `AnyValue`/`KeyValue` attributes (including nested `kvlistValue`/`arrayValue` and legacy flattened `gen_ai.prompt.N.*`/`gen_ai.completion.N.*`), maps chat/generate-content messages to `prompt`/`model_output`, `execute_tool` spans to `command`/`file_read`/`file_write`/`file_delete`/`network`/`mcp_call`/`tool_call` plus `tool_result`, MCP spans to `mcp_call`, status/exception errors to `error`, and applies existing redaction/clipping. Conversation IDs come from `gen_ai.conversation.id`/`gen_ai.session.id`/`mcp.session.id`, else the trace ID, with propagation to later spans in the same trace. Agent names come from `gen_ai.agent.name`, `service.name`, or `otel`. Synthetic OTLP trace/log fixtures and unit/CLI tests included.
+- **Windows forensic helpers**: `powershell` parser for PSReadLine `ConsoleHost_history.txt` (line-per-command, UTF-8/UTF-16 BOM support, no fabricated timestamps) and `winevent` parser for Windows event log JSON (`wevtutil /f:json`, `Get-WinEvent | ConvertTo-Json`, wrapped `Events`) and XML (`<Events>` or standalone `<Event>`, UTF-8/UTF-16). Security 4688 / Sysmon 1 process creation and PowerShell 4104/4103 script-block records map to `command` events (with `cwd` where available and provider in `tool`), PowerShell 400/600/403 engine events to `session_start`, and other records to `win_event` with message/data summary. `collect --home` now picks up Windows PowerShell 5.x and PowerShell 7 PSReadLine history paths; Windows event exports are collected via `--source`; raw directory analysis accepts `.xml`; `--format` accepts `powershell`/`pwsh`/`psreadline` and `winevent`/`winlog`/`windows`/`eventlog` aliases. Synthetic JSON/XML/history fixtures and unit/CLI tests included.
+- **Multi-machine case merge**: `agentir merge --case OUT [--now TIME] [--actor NAME] <case-dir...>` (library `evidence.Merge`) verifies every source case before copying, refuses non-empty/in-source outputs, namespaces evidence under deterministic per-source labels, preserves original paths/hashes/sizes/harness/category and adds additive provenance fields (`source_case`, `source_artifact_id`, `merged_from` on artifacts; `merged_from` on the manifest). Byte-identical artifacts (SHA-256 + size) are copied once with duplicate provenance recorded; artifacts are ordered deterministically by merged evidence path with new `EV-xxxx` IDs; `custody.jsonl` records `case_merged` (source manifest SHA-256) and `artifact_deduplicated` entries alongside `case_created`/`artifact_collected`/`manifest_written`. Merged cases pass `agentir verify` and analyze like collected cases. Unit and CLI tests cover dedup, provenance, deterministic ordering, integrity refusal and usage errors.
+- **Interactive HTML report filters** (`internal/report/html.go`): self-contained client-side text search plus severity, agent and event-type filters with visible counts and reset for findings and timeline rows. No external resources, network calls or `eval`; untrusted values reach the script only through auto-escaped `data-*` attributes. Tests cover controls, absence of external URLs and attribute escaping.
+- Detection refinement: IR-003 download-and-execute now also recognizes PowerShell `irm`/`Invoke-RestMethod` piped to `iex`/`Invoke-Expression` (including commands recovered from PowerShell history).
+
+### Changed
+
+- Version bumped to `0.6.0`; README, `docs/harness-formats.md`, `docs/case-format.md`, `docs/detections.md` and `docs/threat-model.md` document OTel/Windows parsers, merge provenance/custody actions and HTML filtering limits.
+- Existing CLI commands, flags, exit codes and text/JSON/JSONL/OCSF/HTML/Markdown report schemas remain backward compatible; manifest changes are additive optional fields, and the synthetic demo case still yields 11 artifacts, 48 events, 6 sessions, 26 findings and 14/14 detection coverage.
+
+### Known limitations
+
+- OTLP protobuf/binary and OTel metrics are not ingested; conversation-ID propagation depends on an earlier span/log in the same trace carrying the ID.
+- Windows `.evtx` binary logs and PowerShell transcripts are not parsed; positional event-data mapping is limited to known event IDs.
+- Merge does not re-verify or carry over detached source signatures; re-sign the merged manifest if signature pinning is required.
+- Sigma-lite rule evaluation and YARA-lite content matching are not implemented and remain roadmap items.
 
 ## [0.5.0] - 2026-12-18
 
@@ -70,7 +92,8 @@ Initial alpha release.
 - Manifests can be signed with Ed25519 via `agentir sign`/`verify --public-key`; the custody log itself is not yet signed, and there is no encryption at rest.
 - Heuristic detections; absence of findings is not proof of benign activity.
 
-[Unreleased]: https://github.com/Amirhosseing/agentir/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Amirhosseing/agentir/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.3.0

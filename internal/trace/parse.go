@@ -3,6 +3,7 @@ package trace
 import (
 	"bytes"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -47,6 +48,12 @@ func ParseSources(sources []Source, opt Options) ([]Event, []string, int) {
 			events, warningsOut, redCount = parseCursor(src, opt)
 		case FormatCopilot:
 			events, warningsOut, redCount = parseCopilot(src, opt)
+		case FormatOTel:
+			events, warningsOut, redCount = parseOTel(src, opt)
+		case FormatPowerShell:
+			events, warningsOut, redCount = parsePowerShell(src, opt)
+		case FormatWinEvent:
+			events, warningsOut, redCount = parseWinEvent(src, opt)
 		default:
 			events, warningsOut, redCount = parseGeneric(src, opt)
 		}
@@ -68,7 +75,7 @@ func pickFormat(src Source, opt Options) string {
 	}
 	hint := strings.ToLower(strings.TrimSpace(src.Harness))
 	switch hint {
-	case FormatClaude, FormatCodex, FormatOpenCode, FormatGemini, FormatCursor, FormatCopilot:
+	case FormatClaude, FormatCodex, FormatOpenCode, FormatGemini, FormatCursor, FormatCopilot, FormatOTel, FormatPowerShell, FormatWinEvent:
 		return hint
 	}
 	if len(src.Data) >= 16 && string(src.Data[:15]) == "SQLite format 3" {
@@ -91,6 +98,12 @@ func normalizeFormat(f string) string {
 		return FormatCursor
 	case "copilot", "github-copilot":
 		return FormatCopilot
+	case "otel", "otlp", "genai", "gen_ai", "gen-ai":
+		return FormatOTel
+	case "powershell", "pwsh", "psreadline":
+		return FormatPowerShell
+	case "winevent", "winlog", "windows-eventlog", "eventlog", "windows":
+		return FormatWinEvent
 	default:
 		return FormatGeneric
 	}
@@ -184,19 +197,61 @@ func LooksCursorBytes(data []byte) bool {
 
 // DetectFormat inspects data/path and returns a harness format name.
 func DetectFormat(data []byte, path string) string {
-	trimmed := bytes.TrimSpace(data)
+	trimmed := bytes.TrimSpace(normalizeTextBytes(data))
 	if LooksCursorBytes(trimmed) {
 		return FormatCursor
 	}
-	if len(trimmed) > 0 && trimmed[0] == '{' {
-		if m, ok := decodeJSONMap(trimmed); ok && looksCopilotDoc(m) {
-			return FormatCopilot
+	if len(trimmed) == 0 {
+		return FormatGeneric
+	}
+	// Path-based Windows PowerShell PSReadLine history detection.
+	slashPath := strings.ToLower(filepath.ToSlash(path))
+	base := filepath.Base(slashPath)
+	if base == "consolehost_history.txt" || strings.Contains(slashPath, "psreadline") {
+		return FormatPowerShell
+	}
+	if looksWinEventXML(trimmed) {
+		return FormatWinEvent
+	}
+	if trimmed[0] == '{' {
+		if m, ok := decodeJSONMap(trimmed); ok {
+			if looksCopilotDoc(m) {
+				return FormatCopilot
+			}
+			if looksOTelDoc(m) {
+				return FormatOTel
+			}
+			if looksWinEventDoc(m) {
+				return FormatWinEvent
+			}
 		}
 	}
-	// JSONL Copilot CLI events: check the first event line.
+	if trimmed[0] == '[' {
+		if v, ok := decodeJSONValue(trimmed); ok {
+			if arr, ok := v.([]any); ok && len(arr) > 0 {
+				if first := asMap(arr[0]); first != nil {
+					if looksOTelSpan(first) || looksOTelLogRecord(first) {
+						return FormatOTel
+					}
+					if looksWinEventDoc(first) {
+						return FormatWinEvent
+					}
+				}
+			}
+		}
+	}
+	// JSONL OTel / Windows event / Copilot CLI events: check the first line.
 	if i := bytes.IndexByte(trimmed, '\n'); i > 0 {
-		if m, ok := decodeJSONMap(trimmed[:i]); ok && looksCopilotDoc(m) {
-			return FormatCopilot
+		if m, ok := decodeJSONMap(trimmed[:i]); ok {
+			if looksCopilotDoc(m) {
+				return FormatCopilot
+			}
+			if looksOTelDoc(m) {
+				return FormatOTel
+			}
+			if looksWinEventDoc(m) {
+				return FormatWinEvent
+			}
 		}
 	}
 	return detectJSONFormat(trimmed, path)

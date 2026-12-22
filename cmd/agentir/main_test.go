@@ -470,7 +470,7 @@ func TestTamperAndUsageErrors(t *testing.T) {
 	if code, _, _ := runCLI(t, "nope"); code != exitError {
 		t.Errorf("unknown command exit = %d", code)
 	}
-	if code, out, _ := runCLI(t, "version"); code != 0 || !strings.Contains(out, "agentir 0.5.0") {
+	if code, out, _ := runCLI(t, "version"); code != 0 || !strings.Contains(out, "agentir 0.6.0") {
 		t.Errorf("version output = %q", out)
 	}
 	if code, out, _ := runCLI(t, "help"); code != 0 || !strings.Contains(out, "agentir collect") {
@@ -505,5 +505,226 @@ func TestRawAnalyze(t *testing.T) {
 	// Invalid format is rejected.
 	if code, _, _ := runCLI(t, "analyze", raw, "--format", "nope"); code != exitError {
 		t.Errorf("invalid format exit = %d", code)
+	}
+}
+
+func traceTestdata(name string) string {
+	return filepath.Join("..", "..", "internal", "trace", "testdata", name)
+}
+
+func TestOTelAndWindowsCLI(t *testing.T) {
+	// OTLP traces raw analysis (auto-detected, explicit and alias format).
+	var rep struct {
+		Summary struct {
+			Events   int      `json:"events"`
+			Findings int      `json:"findings"`
+			Agents   []string `json:"agents"`
+		} `json:"summary"`
+		Redactions int `json:"redactions"`
+		Findings   []struct {
+			RuleID string `json:"rule_id"`
+		} `json:"findings"`
+		Case *any `json:"case"`
+	}
+	code, out, errOut := runCLI(t, "analyze", traceTestdata("otel_traces.json"), "--fail-on", "none", "--out", "json")
+	if code != 0 {
+		t.Fatalf("analyze otel traces code=%d stderr=%s", code, errOut)
+	}
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.Summary.Events != 11 || rep.Summary.Findings == 0 || rep.Case != nil {
+		t.Errorf("otel traces summary = %+v", rep.Summary)
+	}
+	if rep.Redactions == 0 {
+		t.Error("expected redaction of AWS key from OTel tool result")
+	}
+	rules := map[string]bool{}
+	for _, f := range rep.Findings {
+		rules[f.RuleID] = true
+	}
+	for _, want := range []string{"IR-001", "IR-002", "IR-008"} {
+		if !rules[want] {
+			t.Errorf("otel traces missing finding %s (got %v)", want, rules)
+		}
+	}
+	for _, format := range []string{"otel", "otlp"} {
+		code, out, errOut = runCLI(t, "analyze", traceTestdata("otel_traces.json"), "--format", format, "--fail-on", "none", "--out", "json")
+		if code != 0 || !strings.Contains(out, `"events": 11`) {
+			t.Errorf("--format %s failed: code=%d stderr=%s", format, code, errOut)
+		}
+	}
+	code, out, errOut = runCLI(t, "analyze", traceTestdata("otel_logs.json"), "--fail-on", "none", "--out", "json")
+	if code != 0 || json.Unmarshal([]byte(out), &rep) != nil || rep.Summary.Events != 5 {
+		t.Errorf("otel logs analyze code=%d stderr=%s summary=%+v", code, errOut, rep.Summary)
+	}
+
+	// Windows event log exports: raw JSON/XML, directory scanning of .xml, and findings.
+	code, out, errOut = runCLI(t, "analyze", traceTestdata("winlog.json"), "--fail-on", "none", "--out", "json")
+	if code != 0 || !strings.Contains(out, `"rule_id": "IR-003"`) || !strings.Contains(out, `"events": 5`) {
+		t.Errorf("winlog json analyze code=%d stderr=%s out=%s", code, errOut, out[:min(len(out), 800)])
+	}
+	code, out, errOut = runCLI(t, "analyze", traceTestdata("winlog.xml"), "--fail-on", "none", "--out", "json")
+	if code != 0 || !strings.Contains(out, `"rule_id": "IR-003"`) || !strings.Contains(out, `"events": 2`) {
+		t.Errorf("winlog xml analyze code=%d stderr=%s", code, errOut)
+	}
+	dir := t.TempDir()
+	xmlCopy, err := os.ReadFile(traceTestdata("winlog.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "winlog.xml"), xmlCopy, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut = runCLI(t, "analyze", dir, "--fail-on", "none", "--out", "json")
+	if code != 0 || json.Unmarshal([]byte(out), &rep) != nil || rep.Summary.Events != 2 {
+		t.Errorf("raw dir xml analyze code=%d stderr=%s summary=%+v", code, errOut, rep.Summary)
+	}
+
+	// Windows PowerShell history collected from a Windows-shaped home dir.
+	home := filepath.Join(dir, "winhome")
+	histDir := filepath.Join(home, "AppData", "Roaming", "Microsoft", "Windows", "PowerShell", "PSReadLine")
+	if err := os.MkdirAll(histDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hist, err := os.ReadFile(traceTestdata("ConsoleHost_history.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(histDir, "ConsoleHost_history.txt"), hist, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	psCase := filepath.Join(dir, "ps-case")
+	code, _, errOut = runCLI(t, "collect", "--home", home, "--case", psCase, "--now", "2026-12-17T00:00:00Z", "--actor", "test")
+	if code != 0 {
+		t.Fatalf("collect powershell home code=%d stderr=%s", code, errOut)
+	}
+	code, out, errOut = runCLI(t, "verify", psCase)
+	if code != 0 || !strings.Contains(out, "OK: 1/1 artifacts verified") {
+		t.Errorf("verify ps case code=%d out=%s stderr=%s", code, out, errOut)
+	}
+	code, out, errOut = runCLI(t, "analyze", psCase, "--fail-on", "none", "--out", "json")
+	if code != 0 {
+		t.Fatalf("analyze ps case code=%d stderr=%s", code, errOut)
+	}
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.Summary.Events != 4 || len(rep.Summary.Agents) != 1 || rep.Summary.Agents[0] != "powershell" {
+		t.Errorf("ps case summary = %+v", rep.Summary)
+	}
+	rules = map[string]bool{}
+	for _, f := range rep.Findings {
+		rules[f.RuleID] = true
+	}
+	for _, want := range []string{"IR-001", "IR-003", "IR-010"} {
+		if !rules[want] {
+			t.Errorf("powershell history missing finding %s (got %v)", want, rules)
+		}
+	}
+
+	// Explicit --source collection of Windows event log and OTel exports.
+	winCase := filepath.Join(dir, "win-event-case")
+	code, _, errOut = runCLI(t, "collect", "--source", traceTestdata("winlog.json"), "--case", winCase, "--now", "2026-12-17T00:00:00Z", "--actor", "test")
+	if code != 0 {
+		t.Fatalf("collect winlog source code=%d stderr=%s", code, errOut)
+	}
+	if code, out, _ := runCLI(t, "verify", winCase); code != 0 || !strings.Contains(out, "OK: 1/1 artifacts verified") {
+		t.Errorf("verify winlog case code=%d out=%s", code, out)
+	}
+	if code, out, errOut := runCLI(t, "analyze", winCase, "--fail-on", "none", "--out", "json"); code != 0 || !strings.Contains(out, `"events": 5`) {
+		t.Errorf("analyze winlog case code=%d stderr=%s", code, errOut)
+	}
+	otelCase := filepath.Join(dir, "otel-case")
+	code, _, errOut = runCLI(t, "collect", "--source", traceTestdata("otel_traces.json"), "--case", otelCase, "--now", "2026-12-17T00:00:00Z", "--actor", "test")
+	if code != 0 {
+		t.Fatalf("collect otel source code=%d stderr=%s", code, errOut)
+	}
+	if code, out, errOut := runCLI(t, "analyze", otelCase, "--fail-on", "none", "--out", "json"); code != 0 || !strings.Contains(out, `"events": 11`) {
+		t.Errorf("analyze otel case code=%d stderr=%s", code, errOut)
+	}
+}
+
+func TestMergeCLI(t *testing.T) {
+	dir := t.TempDir()
+	caseA := filepath.Join(dir, "laptop-a")
+	caseB := filepath.Join(dir, "laptop-b")
+	collectDemo(t, caseA)
+	collectDemo(t, caseB)
+	outDir := filepath.Join(dir, "combined")
+
+	code, out, errOut := runCLI(t, "merge", "--case", outDir, "--now", "2026-12-17T01:00:00Z", "--actor", "test", caseA, caseB)
+	if code != 0 {
+		t.Fatalf("merge code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, "Source cases:   2") || !strings.Contains(out, "11 duplicate(s) deduplicated") {
+		t.Errorf("merge output:\n%s", out)
+	}
+	code, out, errOut = runCLI(t, "verify", outDir)
+	if code != 0 || !strings.Contains(out, "OK: 11/11 artifacts verified") {
+		t.Fatalf("verify merged code=%d out=%s stderr=%s", code, out, errOut)
+	}
+	code, out, errOut = runCLI(t, "analyze", outDir, "--fail-on", "none", "--out", "json")
+	if code != 0 {
+		t.Fatalf("analyze merged code=%d stderr=%s", code, errOut)
+	}
+	var rep struct {
+		Summary struct {
+			Events     int            `json:"events"`
+			Sessions   int            `json:"sessions"`
+			Findings   int            `json:"findings"`
+			BySeverity map[string]int `json:"findings_by_severity"`
+		} `json:"summary"`
+		Case *struct {
+			Verified bool `json:"verified"`
+			Manifest struct {
+				MergedFrom []string `json:"merged_from"`
+				Files      []struct {
+					ID               string   `json:"id"`
+					SourceCase       string   `json:"source_case"`
+					SourceArtifactID string   `json:"source_artifact_id"`
+					MergedFrom       []string `json:"merged_from"`
+				} `json:"files"`
+			} `json:"manifest"`
+		} `json:"case"`
+	}
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.Summary.Events != 48 || rep.Summary.Sessions != 6 || rep.Summary.Findings != 26 || len(rep.Case.Manifest.Files) != 11 {
+		t.Errorf("merged analysis summary = %+v", rep.Summary)
+	}
+	if rep.Case == nil || !rep.Case.Verified || len(rep.Case.Manifest.MergedFrom) != 2 {
+		t.Errorf("merged case info = %+v", rep.Case)
+	}
+	for _, a := range rep.Case.Manifest.Files {
+		if a.SourceCase == "" || a.SourceArtifactID == "" || len(a.MergedFrom) != 1 {
+			t.Errorf("merged artifact provenance = %+v", a)
+		}
+	}
+	custodyRaw, err := os.ReadFile(filepath.Join(outDir, "custody.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	custody := string(custodyRaw)
+	if !strings.Contains(custody, `"action":"case_merged"`) || !strings.Contains(custody, `"action":"artifact_deduplicated"`) || !strings.Contains(custody, `"action":"manifest_written"`) {
+		t.Errorf("merged custody missing actions")
+	}
+
+	// Usage and refusal errors.
+	if code, _, _ := runCLI(t, "merge", "--case", filepath.Join(dir, "x"), "--now", "2026-12-17T01:00:00Z"); code != exitError {
+		t.Errorf("merge without sources exit = %d", code)
+	}
+	if code, _, _ := runCLI(t, "merge", caseA); code != exitError {
+		t.Errorf("merge without --case exit = %d", code)
+	}
+	if code, _, _ := runCLI(t, "merge", "--case", outDir, "--now", "2026-12-17T01:00:00Z", caseA); code != exitError {
+		t.Errorf("merge into non-empty case exit = %d", code)
+	}
+	if code, _, _ := runCLI(t, "merge", "--case", filepath.Join(dir, "bad-now"), "--now", "nope", caseA); code != exitError {
+		t.Errorf("merge invalid --now exit = %d", code)
+	}
+	if code, _, _ := runCLI(t, "merge", "--case", filepath.Join(dir, "missing-src"), filepath.Join(dir, "nope")); code != exitError {
+		t.Errorf("merge missing source exit = %d", code)
 	}
 }

@@ -19,6 +19,7 @@ type htmlFinding struct {
 	EventIDs       string
 	Tags           []string
 	Recommendation string
+	Search         string
 }
 
 type htmlEvent struct {
@@ -29,6 +30,7 @@ type htmlEvent struct {
 	Session string
 	Preview string
 	Source  string
+	Search  string
 }
 
 type htmlData struct {
@@ -102,6 +104,13 @@ td.mono { font-family:ui-monospace, SFMono-Regular, Consolas, monospace; white-s
 td.preview { font-family:ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap:anywhere; }
 tr:last-child td { border-bottom:0; }
 .warn { color:var(--muted); font-size:12.5px; }
+.filters { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:22px 0 6px; padding:12px; background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+.filters input, .filters select, .filters button { background:#0a0f1c; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 9px; font:inherit; font-size:12.5px; }
+.filters input { flex:1 1 220px; min-width:160px; }
+.filters button { cursor:pointer; }
+.filters button:hover { border-color:var(--accent); }
+.hidden { display:none !important; }
+.muted { color:var(--muted); font-size:12px; }
 footer { margin-top:32px; color:var(--muted); font-size:12px; border-top:1px solid var(--line); padding-top:14px; }
 </style>
 </head>
@@ -131,8 +140,16 @@ footer { margin-top:32px; color:var(--muted); font-size:12px; border-top:1px sol
   {{if .Medium}}<span class="pill medium">MEDIUM {{.Medium}}</span>{{end}}
   {{if .Low}}<span class="pill low">LOW {{.Low}}</span>{{end}}
 </div>
+<div class="filters" id="filters" role="search" aria-label="Report filters">
+  <input id="filter-text" type="search" placeholder="Filter findings and timeline (text, path, URL, session)…" aria-label="Filter text">
+  <select id="filter-severity" aria-label="Filter findings by severity"><option value="">All severities</option></select>
+  <select id="filter-agent" aria-label="Filter by agent"><option value="">All agents</option></select>
+  <select id="filter-type" aria-label="Filter timeline by event type"><option value="">All event types</option></select>
+  <button id="filter-reset" type="button">Reset</button>
+  <span id="filter-count" class="muted" aria-live="polite"></span>
+</div>
 {{range .Items}}
-<article class="finding {{.Severity}}">
+<article class="finding {{.Severity}}" data-finding="1" data-severity="{{.Severity}}" data-agent="{{.Agent}}" data-text="{{.Search}}">
   <h3><span class="id">{{.RuleID}}</span>{{.Title}}</h3>
   <div class="fid">finding id: {{.ID}}</div>
   <div class="meta">
@@ -159,12 +176,73 @@ footer { margin-top:32px; color:var(--muted); font-size:12px; border-top:1px sol
 <table>
 <thead><tr><th>ID</th><th>Time</th><th>Agent</th><th>Type</th><th>Session</th><th>Summary</th></tr></thead>
 <tbody>
-{{range .Timeline}}<tr><td class="mono">{{.ID}}</td><td class="mono">{{.Time}}</td><td>{{.Agent}}</td><td>{{.Type}}</td><td class="mono">{{.Session}}</td><td class="preview">{{.Preview}}</td></tr>
+{{range .Timeline}}<tr data-event="1" data-agent="{{.Agent}}" data-type="{{.Type}}" data-text="{{.Search}}"><td class="mono">{{.ID}}</td><td class="mono">{{.Time}}</td><td>{{.Agent}}</td><td>{{.Type}}</td><td class="mono">{{.Session}}</td><td class="preview">{{.Preview}}</td></tr>
 {{end}}</tbody>
 </table>
 {{end}}
 <footer>Generated offline by AgentIR from case evidence. Evidence originals are preserved in the vault; report fields were redacted by default. Findings are investigative leads, not proof of compromise.</footer>
 </main>
+<script>
+(function () {
+  var q = document.getElementById('filter-text');
+  if (!q) return;
+  var sev = document.getElementById('filter-severity');
+  var agent = document.getElementById('filter-agent');
+  var type = document.getElementById('filter-type');
+  var reset = document.getElementById('filter-reset');
+  var count = document.getElementById('filter-count');
+  var findings = Array.prototype.slice.call(document.querySelectorAll('[data-finding="1"]'));
+  var events = Array.prototype.slice.call(document.querySelectorAll('[data-event="1"]'));
+  function fill(select, attr, nodes) {
+    var seen = {}, vals = [];
+    nodes.forEach(function (n) {
+      var v = n.getAttribute(attr) || '';
+      if (v && !seen[v]) { seen[v] = true; vals.push(v); }
+    });
+    vals.sort();
+    vals.forEach(function (v) {
+      var o = document.createElement('option');
+      o.value = v; o.textContent = v;
+      select.appendChild(o);
+    });
+  }
+  fill(sev, 'data-severity', findings);
+  fill(agent, 'data-agent', findings.concat(events));
+  fill(type, 'data-type', events);
+  function matches(el, needAgent, needType) {
+    var text = (el.getAttribute('data-text') || '').toLowerCase();
+    if (q.value && text.indexOf(q.value.trim().toLowerCase()) === -1) return false;
+    if (needAgent && (el.getAttribute('data-agent') || '') !== agent.value) return false;
+    if (needType && (el.getAttribute('data-type') || '') !== type.value) return false;
+    return true;
+  }
+  function apply() {
+    var shownF = 0, shownE = 0;
+    findings.forEach(function (el) {
+      var ok = matches(el, false, false) &&
+        (!sev.value || (el.getAttribute('data-severity') || '') === sev.value) &&
+        (!agent.value || (el.getAttribute('data-agent') || '') === agent.value);
+      el.classList.toggle('hidden', !ok);
+      if (ok) shownF++;
+    });
+    events.forEach(function (el) {
+      var ok = matches(el, true, true);
+      el.classList.toggle('hidden', !ok);
+      if (ok) shownE++;
+    });
+    if (count) count.textContent = 'Showing ' + shownF + '/' + findings.length + ' findings · ' + shownE + '/' + events.length + ' events';
+  }
+  [q, sev, agent, type].forEach(function (el) {
+    el.addEventListener('input', apply);
+    el.addEventListener('change', apply);
+  });
+  reset.addEventListener('click', function () {
+    q.value = ''; sev.value = ''; agent.value = ''; type.value = '';
+    apply();
+  });
+  apply();
+})();
+</script>
 </body>
 </html>
 `))
@@ -192,6 +270,10 @@ func RenderHTML(r Report) (string, error) {
 		data.Artifacts = len(r.Case.Manifest.Files)
 	}
 	for _, f := range r.Findings {
+		search := strings.ToLower(strings.Join([]string{
+			f.ID, f.RuleID, f.Title, f.Severity, f.SessionID, f.Agent, f.Timestamp,
+			f.Summary, f.Evidence, strings.Join(f.EventIDs, " "), strings.Join(f.Tags, " "),
+		}, " "))
 		data.Items = append(data.Items, htmlFinding{
 			ID:             f.ID,
 			Severity:       f.Severity,
@@ -205,17 +287,24 @@ func RenderHTML(r Report) (string, error) {
 			EventIDs:       strings.Join(f.EventIDs, ", "),
 			Tags:           f.Tags,
 			Recommendation: f.Recommendation,
+			Search:         search,
 		})
 	}
 	for _, ev := range r.Timeline {
+		preview := ev.Preview(180)
+		search := strings.ToLower(strings.Join([]string{
+			ev.ID, ev.Timestamp, ev.Agent, ev.Type, ev.SessionID, ev.Source, ev.Tool, ev.Command,
+			ev.FilePath, ev.URL, ev.MCPServer, ev.MCPTool, ev.Prompt, ev.Content, preview,
+		}, " "))
 		data.Timeline = append(data.Timeline, htmlEvent{
 			ID:      ev.ID,
 			Time:    ev.Timestamp,
 			Agent:   ev.Agent,
 			Type:    ev.Type,
 			Session: ev.SessionID,
-			Preview: ev.Preview(180),
+			Preview: preview,
 			Source:  ev.Source,
+			Search:  search,
 		})
 	}
 	var buf bytes.Buffer

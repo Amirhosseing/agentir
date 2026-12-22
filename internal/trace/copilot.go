@@ -146,9 +146,6 @@ func handleCopilotEvent(b *builder, m map[string]any, sessionDefault string, lin
 				status = s
 			}
 		}
-		if status == "success" || status == "ok" || status == "completed" && strings.HasPrefix(evType, "tool.execution_complete") {
-			// Successful completion is not an error outcome.
-		}
 		out := firstValue(m, "output", "result", "content", "message")
 		if out == nil && data != nil {
 			out = firstValue(data, "output", "result", "content", "message", "error")

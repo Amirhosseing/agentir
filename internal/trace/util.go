@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
+	"unicode/utf16"
 )
 
 func decodeJSONMap(line []byte) (map[string]any, bool) {
@@ -291,4 +291,31 @@ func extractURL(m map[string]any) string {
 	return firstString(m, "url", "uri", "endpoint", "href")
 }
 
-func validUTF8(s string) bool { return utf8.ValidString(s) }
+// normalizeTextBytes strips a UTF-8 BOM and transcodes UTF-16 LE/BE text (with
+// BOM) to UTF-8. Windows PowerShell history and event log exports are often
+// written as UTF-16.
+func normalizeTextBytes(b []byte) []byte {
+	if len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
+		return b[3:]
+	}
+	if len(b) >= 2 && b[0] == 0xFF && b[1] == 0xFE {
+		return utf16ToUTF8(b[2:], false)
+	}
+	if len(b) >= 2 && b[0] == 0xFE && b[1] == 0xFF {
+		return utf16ToUTF8(b[2:], true)
+	}
+	return b
+}
+
+func utf16ToUTF8(b []byte, bigEndian bool) []byte {
+	n := len(b) / 2
+	u := make([]uint16, n)
+	for i := 0; i < n; i++ {
+		if bigEndian {
+			u[i] = uint16(b[2*i])<<8 | uint16(b[2*i+1])
+		} else {
+			u[i] = uint16(b[2*i]) | uint16(b[2*i+1])<<8
+		}
+	}
+	return []byte(string(utf16.Decode(u)))
+}

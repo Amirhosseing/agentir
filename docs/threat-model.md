@@ -20,7 +20,7 @@ Source host filesystem (read)           Case vault (new directory, immutable aft
 1. **Harness logs and exports are untrusted data.** They may contain hostile JSON, huge strings, Unicode tricks, prompt-injection payloads, secrets, fabricated timestamps or misleading tool names. Parsers only decode JSON and treat all strings as data. Nothing found in logs is executed.
 2. **The source filesystem is read-only.** `collect` reads files and writes only inside the new `--case` directory. It refuses to use a non-empty case directory.
 3. **The evidence vault is trusted only after verification.** `analyze` auto-verifies a case and fails closed if any hash/size mismatches or unlisted file exists. Hash integrity does not prove origin: a case built from fabricated logs faithfully preserves the fabrication.
-4. **The manifest/custody log are not cryptographically signed in `v0.1.0`.** Someone who can rewrite both evidence and manifest can create a self-consistent case. Archive the case creation report or record the manifest hash in an external immutable system. Roadmap: Ed25519-signed manifests.
+4. **Manifests can be signed, the custody log cannot (since v0.3.0).** `agentir sign` writes a detached Ed25519 signature over raw `manifest.json`; `verify`/`analyze --public-key` check it. The custody log remains unsigned. Someone who can rewrite evidence, manifest and the signature (or control the pinned public key) can create a self-consistent case, so archive verification output or anchor the signed manifest externally. Merged cases (v0.6.0) get a new manifest/custody log and must be re-signed if signature pinning is required.
 5. **Reports leave the vault.** Text/JSON/HTML/Markdown reports contain redacted fields by default and are the artifacts most likely copied into tickets, chat or CI. Treat them as sensitive. `--no-redact` produces unredacted report fields and should be used only on controlled workstations.
 6. **The local machine, Go toolchain and operator are trusted.** AgentIR runs with the operator's file permissions; a compromised host or malicious binary can do anything the operator can.
 
@@ -44,7 +44,10 @@ Source host filesystem (read)           Case vault (new directory, immutable aft
 | Symlink escape during collection | `Lstat` + `WalkDir` skip symlinks; symlinked files are not followed. |
 | Oversized files / runaway collection | `--max-file-bytes` (default 32 MiB per artifact) and `--max-files` (default 5000) with warnings; raw analysis default 64 MiB. |
 | Secret leakage in reports | Pattern-based redaction before events enter the timeline: private keys, GitHub tokens, `sk-` keys, AWS access key IDs/secrets/session tokens, JWTs, Bearer values, password/secret/token/api_key assignments. Text clipped to 8 KiB. Evidence vault keeps originals untouched. |
-| XSS in HTML report from crafted node/tool content | `html/template` auto-escapes every field; CSS static; no JavaScript. |
+| XSS in HTML report from crafted node/tool content | `html/template` auto-escapes every field and every filter `data-*` attribute; CSS and the small timeline-filter script are static inline code. The script only toggles CSS classes from text/`data-*` comparisons — it does not use `eval`, `innerHTML` with report data, dynamic URLs or network calls. |
+| Tampered source case entering a merge | `merge` strict-loads and fully verifies every source case (hashes, sizes, unlisted files) before creating the output; copies are re-hashed while streaming; the output must be absent/empty and not inside a source. |
+| Malicious OTLP / Windows exports | Treated as untrusted decoded data like every other parser: stdlib JSON/XML only, no entity expansion/network, bounded warnings, regexes with bounded quantifiers, redaction/clipping on all text fields. OTel attributes are flattened with a recursion bound by the decoded JSON depth. |
+| Corrupt or hostile Microsoft event XML | Decoded with Go `encoding/xml` token streaming into fixed structs; no external entities, DTDs or file includes are supported; malformed XML produces a warning. UTF-16 BOM input is transcoded in memory. |
 | Prompt injection in logs steering the analyzer | No LLM/agent is used to parse or analyze; prompt-injection content is only matched as regex text. |
 | Wrong attribution of tool results | Claude/Codex tool call IDs are linked to results; OpenCode/Gemini tool outputs are paired with their call. Unlinked results remain `tool_result` events without a tool name. |
 | Silent parser failure | Unrecognized JSON objects are skipped with warnings; `analyze` reports warnings and JSON/HTML timeline shows reconstructed events. Review warnings for new harness versions. |
@@ -56,7 +59,8 @@ Source host filesystem (read)           Case vault (new directory, immutable aft
 - **No live acquisition.** AgentIR does not connect to endpoints, run remote commands, acquire memory/disk images, or collect volatile network state. Preserve originals and use proper forensic acquisition when certification is needed.
 - **No secure deletion or encryption at rest.** The vault is plain files under the case directory. Use OS disk encryption, restrictive permissions and retention controls.
 - **No malware execution/detonation.** Payloads, scripts, packages and MCP servers are never run.
-- **No Cursor SQLite parsing in `v0.1.0`.** `state.vscdb` is preserved as a hashed raw artifact only.
+- **Cursor SQLite scope (v0.5.0+).** `state.vscdb` is opened read-only/immutable and only chat/composer-related `ItemTable` rows are read; other tables, logs and UI state are not parsed.
+- **No OTel protobuf or Windows `.evtx` parsing (v0.6.0).** OTel ingestion is JSON OTLP traces/logs only; Windows event ingestion is JSON/XML exports only. Binary formats must be converted to JSON/XML externally before analysis.
 - **No full code-content reconstruction.** AgentIR reconstructs actions, commands, paths, URLs, MCP calls and tool outputs, not the full content of files written or read.
 - **No proof of compromise.** Findings are heuristic leads. Absence of findings is not proof of benign activity.
 - **No forensic certification.** The custody log is a useful record, not a certified chain-of-custody system.
@@ -68,7 +72,8 @@ Source host filesystem (read)           Case vault (new directory, immutable aft
 - **Verification:** run `agentir verify` immediately after collection and before analysis. Archive the verification output with the report.
 - **Reporting:** prefer `--out html` or JSON inside a controlled location; redact further before sharing externally. Use `--no-redact` only inside a controlled case environment with a handling plan.
 - **Retention:** delete cases according to incident-handling policy; deleting is not secure erase.
-- **Untrusted exports:** analyze raw exports in an isolated VM/container without credentials. The tool makes no network calls, but treat the machine as handling sensitive data.
+- **Untrusted exports:** analyze raw exports (including OTLP traces/logs and Windows event log/history exports) in an isolated VM/container without credentials. The tool makes no network calls, but treat the machine as handling sensitive data.
+- **Multi-machine incidents:** collect one case per machine, verify each source case, then `agentir merge --case combined <case...>`; verify the merged case and re-sign it before pinning a public key. Deduplicated artifacts record the other source references in `merged_from`.
 - **Incident response:** start with critical findings (IR-002, IR-004, IR-013, IR-014), preserve the vault before remediation, rotate credentials that appear in evidence, and validate against cloud/host telemetry.
 - **CI use:** do not run `collect` on developer homes in CI. Use `analyze` on synthetic or explicitly approved exports with `--fail-on`; review the test suite and pin the commit.
 

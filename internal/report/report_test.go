@@ -56,6 +56,15 @@ func TestRenderFormats(t *testing.T) {
 	if !strings.Contains(html, "<!doctype html>") || !strings.Contains(html, "IR-013") || !strings.Contains(html, "E-000002") {
 		t.Errorf("HTML report missing content")
 	}
+	// Interactive client-side filter controls (self-contained, no external scripts).
+	for _, want := range []string{`id="filter-text"`, `id="filter-severity"`, `id="filter-agent"`, `id="filter-type"`, `data-finding="1"`, `data-event="1"`, `data-type="command"`, `<script>`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("HTML timeline filter missing %q", want)
+		}
+	}
+	if strings.Contains(html, "http://") || strings.Contains(html, "https://") {
+		t.Error("HTML report must not reference external resources")
+	}
 }
 
 func TestHTMLEscapesUntrustedContent(t *testing.T) {
@@ -64,12 +73,16 @@ func TestHTMLEscapesUntrustedContent(t *testing.T) {
 	r.Findings[0].Evidence = `<img src=x onerror=alert(1)>`
 	r.Findings[0].Title = `Title <b>bold</b>`
 	r.Timeline[0].Prompt = `<script>alert("timeline")</script>`
+	r.Timeline[1].Command = `"><script>alert("attr")</script>`
 	out, err := RenderHTML(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, `<script>alert("x")</script>`) || strings.Contains(out, `<img src=x`) || strings.Contains(out, `<script>alert("timeline")</script>`) {
+	if strings.Contains(out, `<script>alert("x")</script>`) || strings.Contains(out, `<img src=x`) || strings.Contains(out, `<script>alert("timeline")</script>`) || strings.Contains(out, `<script>alert("attr")</script>`) {
 		t.Fatal("HTML report contains unescaped untrusted content")
+	}
+	if strings.Contains(out, `data-text=""><script>`) {
+		t.Fatal("HTML filter data attribute not escaped")
 	}
 	if !strings.Contains(out, "&lt;script&gt;alert") {
 		t.Error("escaped content missing")

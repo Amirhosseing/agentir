@@ -9,8 +9,8 @@ AgentIR reconstructs a **typed timeline** from harness-specific logs. Parsers ar
 | `id` | Timeline event ID, `E-000001`… assigned in ingestion order (sources sorted by evidence path, then line/record order) |
 | `timestamp` | RFC3339Nano UTC when the source provides a usable timestamp |
 | `session_id` | Session identifier; falls back to `file:<basename>:<short-hash>` when absent |
-| `agent` | Harness/agent name (`claude`, `codex`, `opencode`, `gemini`, `generic`, or a generic event's agent alias) |
-| `type` | `session_start`, `prompt`, `model_output`, `tool_call`, `tool_result`, `command`, `file_read`, `file_write`, `file_search`, `network`, `mcp_call`, `error` |
+| `agent` | Harness/agent name (`claude`, `codex`, `opencode`, `gemini`, `cursor`, `copilot-cli`, `powershell`, `winevent`, an OTel `gen_ai.agent.name`/`service.name`/`otel`, `generic`, or a generic event's agent alias) |
+| `type` | `session_start`, `prompt`, `model_output`, `tool_call`, `tool_result`, `command`, `file_read`, `file_write`, `file_delete`, `file_search`, `network`, `mcp_call`, `error`, `win_event` (unmapped Windows event log record) |
 | `tool` | Raw tool name (e.g. `Bash`, `shell`, `run_shell_command`, `mcp__notes__fetch_url`) |
 | `command`, `cwd` | Shell command (argv arrays like `["bash","-lc","…"]` are unwrapped) and working directory |
 | `file_path`, `file_operation` | File path and operation (`write`, `edit`, `patch`, `add`, `delete`, …) |
@@ -139,6 +139,73 @@ Message shapes:
 | other tool | `tool_call` with redacted JSON arguments |
 | `result` or `error` on a tool call | additional `tool_result` event |
 
+## OpenTelemetry GenAI — `otel`
+
+Accepted inputs (`--format otel`, alias `otlp`, or auto-detected):
+
+- OTLP JSON trace export: `{"resourceSpans":[{"resource":{"attributes":[…]},"scopeSpans":[{"spans":[…]}]}]}`
+- OTLP JSON log export: `{"resourceLogs":[{"resource":{…},"scopeLogs":[{"logRecords":[…]}]}]}`
+- JSON array of spans/log records, a single span/log record object, or JSONL of span/log/resource objects.
+
+OTLP attributes (`[{"key":"…","value":{"stringValue":"…"}}]`) are decoded for `stringValue`, `intValue`, `doubleValue`, `boolValue`, `arrayValue`, `kvlistValue` and `bytesValue`; nested `kvlistValue` keys are also flattened with dots. Plain JSON object attributes are tolerated. Timestamps come from `startTimeUnixNano` (spans) or `timeUnixNano`/`observedTimeUnixNano` (logs).
+
+Resource context (e.g. `service.name`) is applied to every span/log in that resource; span/log attributes override it. Agent name precedence: `gen_ai.agent.name`, `service.name`, `otel` (or `--format`/parser `Options.Agent` override when used programmatically). Session ID precedence: `gen_ai.conversation.id`, `gen_ai.session.id`, `mcp.session.id`, `session.id`, `conversation.id`, else the trace ID. A conversation ID seen on an earlier span/log with the same trace ID is propagated to later spans/logs lacking one.
+
+| Source | Canonical event |
+|---|---|
+| `gen_ai.input.messages` / `gen_ai.output.messages` (JSON string or AnyValue array of messages with `role` + `content`/`parts`) | `prompt` for user/input, `model_output` for assistant/output, `tool_result` for tool messages |
+| legacy events `gen_ai.content.prompt`, `gen_ai.user.message`, `gen_ai.system.message` | `prompt` (attribute `gen_ai.prompt`/content/body) |
+| legacy events `gen_ai.content.completion`, `gen_ai.assistant.message`, `gen_ai.choice` | `model_output` (attribute `gen_ai.completion`/content/body) |
+| flattened attributes `gen_ai.prompt.N.role`/`.content`, `gen_ai.completion.N.*` | `prompt` / `model_output` in index order |
+| span attribute `gen_ai.prompt` / `gen_ai.completion` | `prompt` / `model_output` |
+| `gen_ai.operation.name=execute_tool` (or tool name + `gen_ai.tool.call.*`): tool `Bash`/`shell`/`exec`/args with `command` | `command` (`tool`, `command`, `cwd`) |
+| execute_tool Read/View/Open | `file_read` |
+| execute_tool Write/Edit/Patch/Create/Replace | `file_write` |
+| execute_tool Delete/Remove | `file_delete` |
+| execute_tool WebFetch/WebSearch/args with `url`/`query` | `network` |
+| `gen_ai.tool.call.result` / `mcp.tool.result` on a tool span | extra `tool_result` event (redacted/clipped; `error` when span status is error) |
+| MCP span (`mcp.method.name`, `mcp.server.name`, `mcp.tool.name`, `mcp.session.id`, `mcp.protocol.version`, `mcp.resource.uri`) | `mcp_call` with `mcp_server`/`mcp_tool`, JSON `arguments` and `url` extracted from arguments |
+| span status `STATUS_CODE_ERROR`/`ERROR` without tool result, `error.type`/`exception.type`, or exception span/event | `error` event with message |
+| log records (`event.name` / `gen_ai.*` attributes / body) | `prompt`, `model_output`, `tool_result`, `error` based on event name/role; inference-detail logs with input/output messages map like spans; other GenAI chat logs become `model_output`; unknown bodies become `event` |
+
+GenAI helper attributes such as `gen_ai.request.model`/`gen_ai.response.model`, token usage and `gen_ai.provider.name` are read for model/context only. See `internal/trace/otel.go` and `internal/trace/testdata/otel_traces.json` / `otel_logs.json`.
+
+## Windows PowerShell history — `powershell`
+
+Input: PSReadLine `ConsoleHost_history.txt` (Windows PowerShell 5.x `%APPDATA%\Microsoft\Windows\PowerShell\PSReadLine\` or PowerShell 7+ `%APPDATA%\Microsoft\PowerShell\PSReadLine\`). UTF-8 (with or without BOM) and UTF-16 LE/BE with BOM are decoded; CRLF/LF line endings are accepted.
+
+- Each non-empty line becomes one `command` event with `agent: powershell`, in file order.
+- The file has no timestamps, so `timestamp` is omitted; timeline display places these events after timed events.
+- Empty/whitespace lines are skipped; line numbers refer to the source file.
+- Auto-detection uses the basename `ConsoleHost_history.txt`, a path containing `psreadline`, or the manifest harness hint `powershell` recorded by `collect --home`; explicit `--format powershell` (aliases `pwsh`, `psreadline`) works for renamed copies.
+
+## Windows event logs — `winevent`
+
+Accepted exports (auto-detected, or `--format winevent`; aliases `winlog`, `windows-eventlog`, `eventlog`, `windows`):
+
+- JSON: `wevtutil qe … /f:json` (`{"Event":{"System":{…},"EventData":{"Data":[…]}}}`), PowerShell `Get-WinEvent | ConvertTo-Json` (`TimeCreated`, `Id`, `ProviderName`, `LogName`, `Computer`, `Message`, `Properties`), wrapped `{"Events":[…]}`, arrays or JSONL.
+- XML: `wevtutil qe … /f:xml` / exported `<Events><Event>…</Event></Events>` or standalone `<Event>` documents, UTF-8 (with or without BOM) or UTF-16 with BOM. XML namespaces are ignored.
+
+Field extraction:
+
+| Field | Sources |
+|---|---|
+| timestamp | `System.TimeCreated.SystemTime`, `TimeCreated` (ISO-8601 or `/Date(ms)/`) |
+| event ID / provider / channel / computer | `System.EventID` (string/number/`#text`), `System.Provider.Name`, `System.Channel`, `System.Computer` or top-level `Id`/`EventID`, `ProviderName`, `LogName`, `Computer` |
+| event data | `EventData.Data` named entries (`Name` + `Value`/`#text`) or unnamed list (`Data0`…); top-level `EventData` / `UserData` objects; `Properties[].Value` arrays |
+| command text | `CommandLine`, `ProcessCommandLine`, `ScriptBlockText`, `ScriptBlock`, `Payload` |
+
+Mapping:
+
+| Record | Canonical event |
+|---|---|
+| Command text present (Security 4688, Sysmon 1, PowerShell 4104/4103, etc.) | `command` (`command`, `cwd` from `CurrentDirectory`/`WorkingDirectory` when present, `tool` = provider name) |
+| Process creation (4688, Sysmon 1, 592, 4689) with image but no command line | `command` = image path (`NewProcessName`/`Image`) |
+| PowerShell engine start (provider contains PowerShell, event 400/600/403) | `session_start` with `content` |
+| Any other record | `win_event` with `content` = message or compact `EventID=… Provider=… Channel=… key=value…` data summary; `tool` = provider |
+
+`session_id` is `winevent:<Computer>` so commands from one machine correlate as one session (e.g. IR-002 sequence correlation); events without a computer use `winevent:<source>`. Positional `Properties`/`Data` arrays are mapped for Sysmon 1 (`Image` index 4, `CommandLine` 10, `CurrentDirectory` 11, `User` 12), Security 4688 (`NewProcessName` 5, `CommandLine` 8, `SubjectUserName` 1), PowerShell 4104/4103 (`ScriptBlockText` 2, `ScriptBlockId` 3, `Path` 4) and PowerShell 400/600. Named data is always preferred. Binary `.evtx` files are not parsed.
+
 ## Generic — `generic`
 
 Use for custom exports or other agents. Inputs: JSON object, JSON array, `{events:[...]}`, or JSONL.
@@ -170,11 +237,13 @@ Example:
 
 `--format auto` (default) detects each file independently:
 
-- Content that is one JSON document: Claude line (message + type/sessionId), Codex line (payload + known type), OpenCode (`info`+`parts` / messages with `info`), Gemini (messages with user/gemini/model types or `toolCalls`), otherwise generic.
-- JSONL: up to 50 non-empty lines are sampled and the dominant signal wins; ties favor the earlier detector in the order Codex, Claude, OpenCode, Gemini, then generic.
+- Path-based Windows PowerShell history: basename `ConsoleHost_history.txt` or path containing `psreadline` → `powershell`.
+- Windows event log XML (`<Event>`/`<Events>` with `EventData`/`System`/`Provider`/win event namespace) → `winevent`.
+- Content that is one JSON document: Copilot event shapes, OTLP trace/log shapes (`resourceSpans`/`resourceLogs`/spans/log records), Windows event JSON (`Event`+`System`/`EventData`, `Events`, or `Id`+`ProviderName`/`LogName`/`TimeCreated`), Claude line (message + type/sessionId), Codex line (payload + known type), OpenCode (`info`+`parts` / messages with `info`), Gemini (messages with user/gemini/model types or `toolCalls`), otherwise generic. Arrays inspect the first element for Copilot/OTel/Windows shapes.
+- JSONL: the first line is checked for Copilot/OTel/Windows shapes; otherwise up to 50 non-empty lines are sampled and the dominant signal wins; ties favor the earlier detector in the order Codex, Claude, OpenCode, Gemini, then generic.
 - Case collections use the manifest `harness` hint for session/custom artifacts unless `--format` is explicitly set.
 
-When detection is wrong or ambiguous, pass `--format claude|codex|opencode|gemini|generic`. Inspect normalized output with `agentir analyze <target> --out json --fail-on none` and check `timeline[].agent` and warnings.
+When detection is wrong or ambiguous, pass `--format claude|codex|opencode|gemini|cursor|copilot|otel|powershell|winevent|generic`. Inspect normalized output with `agentir analyze <target> --out json --fail-on none` and check `timeline[].agent` and warnings.
 
 ## Adding a harness
 
