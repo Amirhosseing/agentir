@@ -4,6 +4,10 @@ All notable changes to AgentIR are documented here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Changed
+
+- Added package-manager distribution manifests for the latest release: Homebrew formula (`Formula/agentir.rb`, macOS/Linux amd64 + arm64 archive URLs and SHA-256), Scoop manifest (`bucket/agentir.json`, Windows amd64 zip with `extract_dir` and `autoupdate`) and winget singleton manifest (`packaging/winget/Amirhosseing.AgentIR.yaml`, schema 1.6.0, portable nested installer). `scripts/update_packaging.py` deterministically refreshes version, URLs and hashes from release `checksums.txt`, and the release workflow commits manifest updates to `main` after publishing. README documents `brew`, `scoop` and `go install` installation; winget submission remains manual.
+
 ### Planned
 
 - Sigma-lite rule evaluation and YARA-lite content matching.

@@ -51,6 +51,21 @@ Demo self-test (`agentir doctor`) on the synthetic case:
 
 The binary is pure Go (v0.6.0 features use the standard library; the v0.5.0 Cursor SQLite parser keeps its pure-Go `modernc.org/sqlite` driver); release SBOM generation uses a standard-library-only Python 3 script (`scripts/make-sbom.py`). No network calls at runtime, no telemetry, and no execution of anything found in logs or configs.
 
+## Install
+
+```sh
+# Homebrew (macOS and Linux)
+brew tap Amirhosseing/agentir https://github.com/Amirhosseing/agentir && brew install agentir
+
+# Scoop (Windows)
+scoop bucket add agentir https://github.com/Amirhosseing/agentir && scoop install agentir
+
+# Go install (any platform with Go 1.27.5+)
+go install github.com/Amirhosseing/agentir/cmd/agentir@latest
+```
+
+The repository doubles as a Homebrew tap and Scoop bucket for release archives: [`Formula/agentir.rb`](Formula/agentir.rb) and [`bucket/agentir.json`](bucket/agentir.json). The release workflow refreshes these manifests (and the winget manifest) from the published `checksums.txt` after each release. A winget singleton manifest is kept at [`packaging/winget/Amirhosseing.AgentIR.yaml`](packaging/winget/Amirhosseing.AgentIR.yaml); winget submission is manual (`wingetcreate submit` against `microsoft/winget-pkgs`). To install from a downloaded release archive directly, see [Verifying releases](#verifying-releases).
+
 ## Quick start
 
 Requires Go 1.27.5+.
@@ -312,7 +327,10 @@ agentir/
 │   ├── schemacheck/          # stdlib JSON Schema validator + report schema tests
 │   └── version/
 ├── schemas/                  # published JSON Schema (agentir.report/v1), notes and demo fixture
-├── scripts/                  # build-release.sh, make-sbom.py (CycloneDX 1.5 SBOM generator)
+├── Formula/                  # Homebrew formula for the latest release
+├── bucket/                   # Scoop manifest for the latest release
+├── packaging/winget/         # winget singleton manifest (manual submission)
+├── scripts/                  # build-release.sh, make-sbom.py, update_packaging.py
 ├── examples/demo/home/       # synthetic multi-harness incident (with benign near-miss session and Cursor raw artifact)
 ├── docs/                     # case format, harness formats, detections, threat model
 └── .github/workflows/        # ci.yml, codeql.yml, scorecard.yml, release.yml

@@ -1,0 +1,37 @@
+# Created with wingetcreate. The release workflow refreshes PackageVersion,
+# InstallerUrl, InstallerSha256 and RelativeFilePath from checksums.txt via
+# scripts/update_packaging.py.
+PackageIdentifier: Amirhosseing.AgentIR
+PackageVersion: 0.6.1
+PackageLocale: en-US
+Publisher: Amirhosseing
+PublisherUrl: https://github.com/Amirhosseing
+PublisherSupportUrl: https://github.com/Amirhosseing/agentir/issues
+PackageName: AgentIR
+PackageUrl: https://github.com/Amirhosseing/agentir
+License: Apache-2.0
+LicenseUrl: https://github.com/Amirhosseing/agentir/blob/main/LICENSE
+ShortDescription: Offline DFIR and evidence reconstruction for AI coding agents
+Description: >-
+  AgentIR collects AI coding-agent artifacts read-only into a SHA-256 evidence
+  vault, verifies integrity, reconstructs timelines, runs built-in forensic
+  detections and renders text, JSON, JSONL, OCSF, HTML and Markdown reports.
+Moniker: agentir
+Tags:
+  - security
+  - dfir
+  - ai
+  - agents
+  - forensics
+ReleaseNotesUrl: https://github.com/Amirhosseing/agentir/releases/latest
+Installers:
+  - Architecture: x64
+    InstallerType: zip
+    InstallerUrl: https://github.com/Amirhosseing/agentir/releases/download/v0.6.1/agentir_0.6.1_windows_amd64.zip
+    InstallerSha256: c632862b4621e7bf44d9946b7dd5a9e12fad780574b7a75f192c420186223b60
+    NestedInstallerType: portable
+    NestedInstallerFiles:
+      - RelativeFilePath: agentir_0.6.1_windows_amd64/agentir.exe
+        PortableCommandAlias: agentir
+ManifestType: singleton
+ManifestVersion: 1.6.0

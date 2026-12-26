@@ -1,0 +1,28 @@
+{
+  "version": "0.6.1",
+  "description": "Offline DFIR and evidence reconstruction for AI coding agents",
+  "homepage": "https://github.com/Amirhosseing/agentir",
+  "license": "Apache-2.0",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/Amirhosseing/agentir/releases/download/v0.6.1/agentir_0.6.1_windows_amd64.zip",
+      "hash": "c632862b4621e7bf44d9946b7dd5a9e12fad780574b7a75f192c420186223b60"
+    }
+  },
+  "extract_dir": "agentir_0.6.1_windows_amd64",
+  "bin": "agentir.exe",
+  "checkver": {
+    "github": "https://github.com/Amirhosseing/agentir"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/Amirhosseing/agentir/releases/download/v$version/agentir_$version_windows_amd64.zip"
+      }
+    },
+    "extract_dir": "agentir_$version_windows_amd64",
+    "hash": {
+      "url": "$baseurl/checksums.txt"
+    }
+  }
+}
