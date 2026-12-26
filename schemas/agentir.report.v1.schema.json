@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Amirhosseing/agentir/blob/main/schemas/agentir.report.v1.schema.json",
+  "title": "AgentIR JSON report",
+  "description": "Machine-readable report emitted by `agentir analyze --out json` (schema id `agentir.report/v1`). Unknown properties are allowed for forward compatibility; consumers should ignore fields they do not recognize.",
+  "type": "object",
+  "required": ["schema", "tool", "version", "target", "summary", "redactions", "findings", "timeline"],
+  "properties": {
+    "schema": {
+      "const": "agentir.report/v1",
+      "description": "Report format identifier."
+    },
+    "tool": {
+      "const": "agentir"
+    },
+    "version": {
+      "type": "string",
+      "description": "AgentIR version that produced the report."
+    },
+    "target": {
+      "type": "string",
+      "description": "Analyzed case directory or raw input target."
+    },
+    "case": {
+      "$ref": "#/$defs/caseInfo"
+    },
+    "summary": {
+      "$ref": "#/$defs/summary"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {"type": "string"},
+      "description": "Non-fatal collection/parsing warnings."
+    },
+    "redactions": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of secret redactions applied to report text."
+    },
+    "findings": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/finding"}
+    },
+    "timeline": {
+      "type": ["array", "null"],
+      "items": {"$ref": "#/$defs/event"},
+      "description": "Chronological timeline; null only when the timeline is empty or omitted via --no-timeline."
+    }
+  },
+  "$defs": {
+    "severity": {
+      "type": "string",
+      "enum": ["critical", "high", "medium", "low"]
+    },
+    "summary": {
+      "type": "object",
+      "required": ["events", "sessions", "findings", "agents", "event_types", "findings_by_severity"],
+      "properties": {
+        "events": {"type": "integer", "minimum": 0},
+        "sessions": {"type": "integer", "minimum": 0},
+        "findings": {"type": "integer", "minimum": 0},
+        "agents": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "event_types": {
+          "type": "object",
+          "additionalProperties": {"type": "integer", "minimum": 0}
+        },
+        "findings_by_severity": {
+          "type": "object",
+          "properties": {
+            "critical": {"type": "integer", "minimum": 0},
+            "high": {"type": "integer", "minimum": 0},
+            "medium": {"type": "integer", "minimum": 0},
+            "low": {"type": "integer", "minimum": 0}
+          },
+          "additionalProperties": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
+    "caseInfo": {
+      "type": "object",
+      "required": ["case_dir", "verified", "manifest"],
+      "properties": {
+        "case_dir": {"type": "string"},
+        "verified": {"type": "boolean"},
+        "signature_verified": {"type": "boolean"},
+        "signature": {"$ref": "#/$defs/signature"},
+        "manifest": {"$ref": "#/$defs/manifest"}
+      }
+    },
+    "signature": {
+      "type": "object",
+      "description": "Detached Ed25519 manifest signature (schema id `agentir.signature/v1`).",
+      "required": ["schema", "algorithm", "key_id", "signed_at", "file", "sha256", "signature"],
+      "properties": {
+        "schema": {"const": "agentir.signature/v1"},
+        "algorithm": {"const": "ed25519"},
+        "key_id": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+        "signed_at": {"type": "string", "format": "date-time"},
+        "file": {"type": "string"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "signature": {"type": "string", "description": "Base64-encoded Ed25519 signature."}
+      }
+    },
+    "manifest": {
+      "type": "object",
+      "description": "Case evidence manifest (schema id `agentir.case/v1`).",
+      "required": ["schema", "created_at", "files"],
+      "properties": {
+        "schema": {"const": "agentir.case/v1"},
+        "created_at": {"type": "string", "format": "date-time"},
+        "source_root": {"type": "string"},
+        "tool": {"type": "string"},
+        "merged_from": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "files": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/artifact"}
+        }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "required": ["id", "original_path", "evidence_path", "sha256", "size", "harness", "category", "collected_at"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^EV-[0-9]{4,}$"},
+        "original_path": {"type": "string"},
+        "evidence_path": {"type": "string"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "size": {"type": "integer", "minimum": 0},
+        "harness": {"type": "string"},
+        "category": {
+          "type": "string",
+          "enum": ["session", "config", "raw", "custom"]
+        },
+        "collected_at": {"type": "string", "format": "date-time"},
+        "source_case": {"type": "string"},
+        "source_artifact_id": {"type": "string"},
+        "merged_from": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": ["id", "rule_id", "title", "severity", "summary", "evidence", "event_ids"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^IR-[0-9]{3}-[0-9a-f]{8}$"},
+        "rule_id": {"type": "string", "pattern": "^IR-[0-9]{3}$"},
+        "title": {"type": "string"},
+        "severity": {"$ref": "#/$defs/severity"},
+        "session_id": {"type": "string"},
+        "agent": {"type": "string"},
+        "timestamp": {"type": "string", "format": "date-time"},
+        "summary": {"type": "string"},
+        "evidence": {"type": "string"},
+        "event_ids": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^E-[0-9]{6,}$"}
+        },
+        "tags": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "recommendation": {"type": "string"}
+      }
+    },
+    "event": {
+      "type": "object",
+      "required": ["id", "session_id", "agent", "type"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^E-[0-9]{6,}$"},
+        "timestamp": {"type": "string", "format": "date-time"},
+        "session_id": {"type": "string"},
+        "agent": {"type": "string"},
+        "type": {
+          "type": "string",
+          "description": "Canonical event type (for example prompt, model_output, command, file_read, file_write, file_delete, file_search, network, mcp_call, tool_call, tool_result, session_start, error, win_event); generic inputs may pass through other types."
+        },
+        "tool": {"type": "string"},
+        "command": {"type": "string"},
+        "cwd": {"type": "string"},
+        "file_path": {"type": "string"},
+        "file_operation": {"type": "string"},
+        "url": {"type": "string"},
+        "mcp_server": {"type": "string"},
+        "mcp_tool": {"type": "string"},
+        "arguments": {"type": "string"},
+        "prompt": {"type": "string"},
+        "content": {"type": "string"},
+        "model": {"type": "string"},
+        "error": {"type": "boolean"},
+        "source": {"type": "string"},
+        "line": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

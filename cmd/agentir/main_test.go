@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Amirhosseing/agentir/internal/schemacheck"
 	_ "modernc.org/sqlite"
 )
 
@@ -93,6 +94,10 @@ func TestCollectVerifyAnalyzeFlow(t *testing.T) {
 	if rep.Schema != "agentir.report/v1" || rep.Summary.Events != 48 || rep.Summary.Sessions != 6 || rep.Summary.Findings != 26 || len(rep.Findings) != 26 || len(rep.Timeline) != 48 {
 		t.Fatalf("unexpected report: events=%d sessions=%d findings=%d timeline=%d", rep.Summary.Events, rep.Summary.Sessions, rep.Summary.Findings, len(rep.Timeline))
 	}
+	schemaPath := filepath.Join("..", "..", "schemas", "agentir.report.v1.schema.json")
+	if err := schemacheck.ValidateBytes(schemaPath, []byte(out)); err != nil {
+		t.Errorf("demo JSON report does not match published schema: %v", err)
+	}
 	if rep.Case == nil || !rep.Case.Verified || len(rep.Case.Manifest.Files) != 11 {
 		t.Errorf("case info missing: %+v", rep.Case)
 	}
@@ -123,6 +128,9 @@ func TestCollectVerifyAnalyzeFlow(t *testing.T) {
 	}
 	if code != 0 || json.Unmarshal([]byte(out), &noTL) != nil || len(noTL.Timeline) != 0 || noTL.Summary.Events != 48 {
 		t.Errorf("--no-timeline output wrong: code=%d", code)
+	}
+	if err := schemacheck.ValidateBytes(schemaPath, []byte(out)); err != nil {
+		t.Errorf("--no-timeline JSON report does not match published schema: %v", err)
 	}
 
 	// Other formats and file output.
@@ -470,7 +478,7 @@ func TestTamperAndUsageErrors(t *testing.T) {
 	if code, _, _ := runCLI(t, "nope"); code != exitError {
 		t.Errorf("unknown command exit = %d", code)
 	}
-	if code, out, _ := runCLI(t, "version"); code != 0 || !strings.Contains(out, "agentir 0.6.0") {
+	if code, out, _ := runCLI(t, "version"); code != 0 || !strings.Contains(out, "agentir 0.6.1") {
 		t.Errorf("version output = %q", out)
 	}
 	if code, out, _ := runCLI(t, "help"); code != 0 || !strings.Contains(out, "agentir collect") {
@@ -497,6 +505,9 @@ func TestRawAnalyze(t *testing.T) {
 	}
 	if rep.Summary.Events != 21 || rep.Summary.Findings == 0 || rep.Case != nil {
 		t.Errorf("raw analyze summary = %+v case=%v", rep.Summary, rep.Case)
+	}
+	if err := schemacheck.ValidateBytes(filepath.Join("..", "..", "schemas", "agentir.report.v1.schema.json"), []byte(out)); err != nil {
+		t.Errorf("raw JSON report does not match published schema: %v", err)
 	}
 	// Default fail-on high must return 2 for raw attack trace.
 	if code, _, _ := runCLI(t, "analyze", raw); code != exitFindings {
