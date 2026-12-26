@@ -4,14 +4,26 @@ All notable changes to AgentIR are documented here. The format follows [Keep a C
 
 ## [Unreleased]
 
-### Changed
-
-- Release workflow now attests every archive and `checksums.txt` with GitHub build provenance (`actions/attest-build-provenance`, keyless OIDC); verify a downloaded archive with `gh attestation verify <archive> --repo Amirhosseing/agentir` (applies to releases tagged after this change).
-
 ### Planned
 
 - Sigma-lite rule evaluation and YARA-lite content matching.
 - Signed custody logs, SIEM integrations/shipping and encryption at rest guidance.
+
+## [0.6.1] - 2026-12-26
+
+### Added
+
+- **CycloneDX 1.5 SBOMs per release archive** (`scripts/make-sbom.py`, stdlib Python 3): every regular member of each `dist/*.tar.gz` and `dist/*.zip` archive is hashed (SHA-256 + size) and recorded in `dist/<archive>.cdx.json` with archive/path/size properties; `dist/checksums.txt` is rewritten to cover all archives and SBOMs. Deterministic output (sorted components, `SOURCE_DATE_EPOCH`/`--timestamp` support).
+- **Keyless cosign signatures and in-CI verification**: the release workflow generates SBOMs, attests every archive, SBOM and `checksums.txt` with GitHub build provenance (`actions/attest-build-provenance@v4.2.2`, keyless OIDC), signs each file with cosign (`*.sigstore.json`), then verifies provenance (`gh attestation verify`) and signatures (`cosign verify-blob`, certificate identity restricted to this repository's `release.yml` tag workflow) before publishing. Build-provenance attestation is active now for all release assets; verification commands are documented in README ("Verifying releases") and SECURITY.md.
+- **Published JSON Schema** `schemas/agentir.report.v1.schema.json` (JSON Schema draft 2020-12) for the `agentir.report/v1` document emitted by `agentir analyze --out json`, documented in `schemas/README.md` with a deterministic synthetic-demo fixture `schemas/examples/agentir.report.v1.demo.json`. A stdlib validator in `internal/schemacheck` and `go test ./...` validate the committed fixture and freshly generated case/raw/`--no-timeline` reports.
+- **CodeQL and OpenSSF Scorecard workflows** (`.github/workflows/codeql.yml`, `.github/workflows/scorecard.yml`), SHA-pinned to verified commit SHAs.
+- **CI reliability**: macOS test runner pinned to `macos-15-intel`; workflow concurrency cancels superseded runs; job timeouts on CI, CodeQL, Scorecard and release jobs.
+
+### Changed
+
+- Release workflow now attests archives, SBOMs and `checksums.txt` with build provenance and signs them with cosign; the previously untagged attestation commit on `main` (`ci(release): attest build provenance for release archives`) is included here and its capability is active for releases tagged from v0.6.1 onward (the earlier "tagged after this change" caveat no longer applies).
+- Version bumped to `0.6.1`; README, SECURITY.md and CONTRIBUTING.md document release verification, SBOMs/attestations/signatures, schemas and the new CI checks.
+- `scripts/build-release.sh` default version updated to `0.6.1` and cleans stale SBOM/cosign bundle outputs before building.
 
 ## [0.6.0] - 2026-12-22
 
@@ -96,7 +108,8 @@ Initial alpha release.
 - Manifests can be signed with Ed25519 via `agentir sign`/`verify --public-key`; the custody log itself is not yet signed, and there is no encryption at rest.
 - Heuristic detections; absence of findings is not proof of benign activity.
 
-[Unreleased]: https://github.com/Amirhosseing/agentir/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Amirhosseing/agentir/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/Amirhosseing/agentir/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Amirhosseing/agentir/releases/tag/v0.4.0

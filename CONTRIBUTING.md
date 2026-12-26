@@ -13,7 +13,7 @@ Thanks for helping improve offline forensics for AI coding agents.
 
 ## Development setup
 
-Requires Go 1.27.5+ (standard library only; no third-party Go dependencies).
+Requires Go 1.27.5+ (standard library plus the pure-Go `modernc.org/sqlite` driver for Cursor `.vscdb` parsing; avoid new third-party Go dependencies). Python 3 (standard library only) is used by `scripts/make-sbom.py`.
 
 ```sh
 git clone https://github.com/Amirhosseing/agentir.git
@@ -22,7 +22,10 @@ cd agentir
 go test ./...
 go vet ./...
 go run ./cmd/agentir doctor
+python3 scripts/make-sbom.py --help
 ```
+
+`go test ./...` includes JSON Schema validation: `internal/schemacheck` validates the committed demo report (`schemas/examples/agentir.report.v1.demo.json`) against `schemas/agentir.report.v1.schema.json`, and `cmd/agentir` tests validate freshly generated `analyze --out json` reports against the same schema.
 
 ## Repository layout
 
@@ -33,6 +36,9 @@ go run ./cmd/agentir doctor
 | `internal/trace/` | Event model, redactor, format detection, parsers |
 | `internal/detect/` | Rules, matchers, sequence correlation, finding IDs |
 | `internal/report/` | Text, JSON, HTML, Markdown renderers |
+| `internal/schemacheck/` | stdlib JSON Schema validator and report schema tests |
+| `schemas/` | Published JSON Schema (`agentir.report/v1`), notes and demo fixture |
+| `scripts/` | `build-release.sh` (cross-platform archives) and `make-sbom.py` (CycloneDX 1.5 SBOM generator, stdlib Python 3) |
 | `examples/demo/home/` | Synthetic multi-harness demo artifacts |
 
 ## Adding a detection
@@ -72,6 +78,18 @@ Rules must:
 - `analyze` on a case must keep failing closed when verification fails.
 - Bump the `agentir.case/v1` schema for backward-incompatible changes and document migration.
 
+## Changing the JSON report
+
+- Keep `agentir.report/v1` backward compatible within `v1`: add optional fields rather than renaming or removing existing ones.
+- Update `schemas/agentir.report.v1.schema.json` and the committed fixture `schemas/examples/agentir.report.v1.demo.json` (see `schemas/README.md` for the regeneration commands) when the report shape intentionally changes.
+- `go test ./...` must pass, including `internal/schemacheck` and the CLI report-schema checks.
+
+## Release and SBOM tooling
+
+- `python3 scripts/make-sbom.py --dist DIR --tool NAME --version X.Y.Z [--timestamp RFC3339]` writes one deterministic CycloneDX 1.5 JSON SBOM per `.tar.gz`/`.zip` and rewrites `checksums.txt` to cover archives and SBOMs.
+- Test it locally against a small fake `dist/` directory (one `.tar.gz` and one `.zip`): run twice with the same `--timestamp` (or `SOURCE_DATE_EPOCH`) and confirm identical output and `sha256sum -c checksums.txt`.
+- Workflows must keep actions pinned to full 40-hex commit SHAs with a `# vN` comment; verify new SHAs via the GitHub API (dereference annotated tags).
+
 ## Code style
 
 - `gofmt -w cmd internal` and `go vet ./...`.
@@ -88,8 +106,9 @@ Rules must:
 
 ## Pull request checklist
 
-- [ ] `go test ./...` passes.
+- [ ] `go test ./...` passes (includes JSON Schema validation).
 - [ ] `go vet ./...` passes.
+- [ ] Workflow YAML stays valid and new actions are pinned to verified commit SHAs.
 - [ ] `go run ./cmd/agentir doctor` reports `14/14` (or updated rule total) and `benign session findings: 0`.
 - [ ] Positive and benign tests added for new behavior.
 - [ ] Docs (README, harness formats, detections, case format, threat model, CHANGELOG) updated.

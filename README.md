@@ -6,6 +6,7 @@ When a coding agent does something unexpected — reads cloud credentials, pipes
 
 [![CI](https://github.com/Amirhosseing/agentir/actions/workflows/ci.yml/badge.svg)](https://github.com/Amirhosseing/agentir/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Amirhosseing/agentir)](https://github.com/Amirhosseing/agentir/releases)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Amirhosseing/agentir/badge)](https://scorecard.dev/viewer/?uri=github.com/Amirhosseing/agentir)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Go 1.27.5+](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?logo=go&logoColor=white)](go.mod)
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](#limits-and-roadmap)
@@ -34,7 +35,7 @@ Findings: 26  (critical 8, high 15, medium 3, low 0)
 
 ## Project status
 
-**Alpha (`v0.6.0`).** Offline collection, SHA-256 evidence vault, custody log, integrity verification, Ed25519 detached manifest signing, nine harness parsers (Claude Code, Codex, OpenCode, Gemini CLI, Cursor `state.vscdb` read-only SQLite, GitHub Copilot CLI, OTel GenAI OTLP JSON traces/logs, Windows PowerShell PSReadLine history, Windows event log JSON/XML exports) plus generic JSON/JSONL, 14 forensic detections, a reconstructed timeline, multi-case merge, interactive HTML timeline filters, and text/JSON/JSONL/OCSF/HTML/Markdown reports are implemented and tested.
+**Alpha (`v0.6.1`).** Offline collection, SHA-256 evidence vault, custody log, integrity verification, Ed25519 detached manifest signing, nine harness parsers (Claude Code, Codex, OpenCode, Gemini CLI, Cursor `state.vscdb` read-only SQLite, GitHub Copilot CLI, OTel GenAI OTLP JSON traces/logs, Windows PowerShell PSReadLine history, Windows event log JSON/XML exports) plus generic JSON/JSONL, 14 forensic detections, a reconstructed timeline, multi-case merge, interactive HTML timeline filters, and text/JSON/JSONL/OCSF/HTML/Markdown reports are implemented and tested. Releases ship CycloneDX 1.5 SBOMs, GitHub build-provenance attestations and keyless cosign signatures; CodeQL and OpenSSF Scorecard run in CI.
 
 Demo self-test (`agentir doctor`) on the synthetic case:
 
@@ -48,7 +49,7 @@ Demo self-test (`agentir doctor`) on the synthetic case:
 | Benign near-miss session findings | 0 |
 | Case integrity | verified (11 / 11 SHA-256 matches) |
 
-Pure-Go only (new v0.6.0 features use the standard library; the v0.5.0 Cursor SQLite parser keeps its pure-Go `modernc.org/sqlite` driver); no network calls; no telemetry; no execution of anything found in logs or configs.
+The binary is pure Go (v0.6.0 features use the standard library; the v0.5.0 Cursor SQLite parser keeps its pure-Go `modernc.org/sqlite` driver); release SBOM generation uses a standard-library-only Python 3 script (`scripts/make-sbom.py`). No network calls at runtime, no telemetry, and no execution of anything found in logs or configs.
 
 ## Quick start
 
@@ -96,6 +97,26 @@ go test ./...
 ```
 
 On Windows PowerShell, use `.\bin\agentir.exe`.
+
+## Verifying releases
+
+Every release from `v0.6.1` onward publishes five archives (Linux/macOS `tar.gz` + Windows `zip`), a CycloneDX 1.5 SBOM for each archive (`*.cdx.json`), a keyless cosign bundle for each artifact (`*.sigstore.json`), and `checksums.txt` (`checksums.txt` covers the archives and SBOMs). All archives, SBOMs and `checksums.txt` carry GitHub build-provenance attestations and cosign signatures.
+
+Download the artifacts you need plus `checksums.txt`, then verify from the download directory:
+
+```sh
+sha256sum -c checksums.txt --ignore-missing
+gh attestation verify <archive> --repo Amirhosseing/agentir
+cosign verify-blob --bundle <archive>.sigstore.json \
+  --certificate-identity "https://github.com/Amirhosseing/agentir/.github/workflows/release.yml@refs/tags/<tag>" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com <archive>
+```
+
+- `sha256sum -c` checks hashes of the downloaded archives/SBOMs against `checksums.txt` (`--ignore-missing` lets you verify a subset).
+- `gh attestation verify` checks the build-provenance attestation against the GitHub Actions workflow of this repository (requires the GitHub CLI).
+- `cosign verify-blob` checks the keyless cosign signature; replace `<tag>` with the release tag (for example `v0.6.1`) and `<archive>` with the downloaded file. The same commands work for `*.cdx.json` and `checksums.txt` (with their `.sigstore.json` bundles).
+- Each archive has a CycloneDX 1.5 SBOM (`<archive-basename>.cdx.json`) listing every member with SHA-256, size and archive path.
+- OpenSSF Scorecard and CodeQL analysis run in CI (`.github/workflows/scorecard.yml`, `.github/workflows/codeql.yml`).
 
 ## Investigation workflow
 
@@ -163,7 +184,7 @@ agentir analyze cases/laptop-01 --fail-on high --out html --output report.html
 ### 4. Review
 
 - `text` report: case summary, warnings, findings (with IDs, event IDs, evidence, recommended next step, tags), then the chronological timeline.
-- `json` report: full machine-readable summary, case manifest, findings and redacted timeline events.
+- `json` report: full machine-readable summary, case manifest, findings and redacted timeline events. The format is identified by `"schema": "agentir.report/v1"` and published as JSON Schema draft 2020-12 at [`schemas/agentir.report.v1.schema.json`](schemas/agentir.report.v1.schema.json) (see [`schemas/README.md`](schemas/README.md) for compatibility policy and validation). Consumers should ignore unknown properties; additive fields keep the `v1` schema id.
 - `jsonl` report: timeline export with one canonical, chronologically sorted, redacted/clipped event object per line for SIEM or timeline ingestion; findings remain in the `json`/`ocsf`/`html`/`markdown` reports.
 - `ocsf` report: OCSF 1.3 Detection Finding (`class_uid` 2004) JSON array of findings with severity IDs, evidence data (summary, evidence text, event/session IDs, agent) and an `unmapped` block for rule ID, tags, recommendation and case/signature metadata.
 - `html` report: self-contained dark report with severity counts, finding cards and timeline table, plus a client-side filter bar (free-text search, severity, agent, event type, reset, visible counts). The inline JavaScript only toggles rows/cards using escaped `data-*` attributes; there are no external assets, network calls or `eval`. All untrusted fields are auto-escaped.
@@ -288,17 +309,20 @@ agentir/
 │   ├── trace/                # canonical event model, redactor, harness parsers (Claude/Codex/OpenCode/Gemini/Cursor/Copilot/OTel/PowerShell/WinEvent/generic)
 │   ├── detect/               # 14 forensic detections + sequence correlation
 │   ├── report/               # text, JSON, JSONL, OCSF, HTML (with client-side filters), Markdown renderers
+│   ├── schemacheck/          # stdlib JSON Schema validator + report schema tests
 │   └── version/
+├── schemas/                  # published JSON Schema (agentir.report/v1), notes and demo fixture
+├── scripts/                  # build-release.sh, make-sbom.py (CycloneDX 1.5 SBOM generator)
 ├── examples/demo/home/       # synthetic multi-harness incident (with benign near-miss session and Cursor raw artifact)
 ├── docs/                     # case format, harness formats, detections, threat model
-└── .github/workflows/ci.yml
+└── .github/workflows/        # ci.yml, codeql.yml, scorecard.yml, release.yml
 ```
 
 ## Limits and roadmap
 
 **Known limits (alpha):**
 
-- **Cursor scope.** Only `ItemTable` keys containing `composer`, `chat`, `conversation` or `session` are read from `state.vscdb`; other Cursor tables, logs, `cli.json`, terminal history and non-chat UI state are not parsed. Non-chat keys are skipped. Cursor parsing keeps the pure-Go `modernc.org/sqlite` module from v0.5.0; v0.6.0 features add no third-party dependencies.
+- **Cursor scope.** Only `ItemTable` keys containing `composer`, `chat`, `conversation` or `session` are read from `state.vscdb`; other Cursor tables, logs, `cli.json`, terminal history and non-chat UI state are not parsed. Non-chat keys are skipped. Cursor parsing keeps the pure-Go `modernc.org/sqlite` module from v0.5.0; v0.6.0 and v0.6.1 features add no third-party Go dependencies.
 - **Copilot scope.** Copilot CLI event streams (`events.jsonl`), wrapped event documents and SDK-style message arrays are parsed; VS Code extension logs and other Copilot surfaces are not parsed.
 - **OTel scope.** Only OTLP JSON traces/logs are ingested, not protobuf/binary OTLP or metrics. Coverage focuses on GenAI and MCP semantic conventions (`gen_ai.*`, `mcp.*`, `rpc.*`); conversation IDs are propagated to later spans sharing a trace ID only when an earlier span/log declared one. Unrecognized JSON objects produce warnings. The OTel parser is stdlib-only.
 - **Windows scope.** PowerShell support reads line-oriented PSReadLine `ConsoleHost_history.txt` only (no PowerShell transcripts or timestamps). Event log support reads JSON/XML exports, not binary `.evtx`; positional event-data mapping is limited to Security 4688, Sysmon 1, PowerShell 4104/4103 and 400/600, and unmapped records remain `win_event` with a message/data summary. Windows event log exports have no fixed home path and must be passed via `--source` (or analyzed raw).
@@ -314,7 +338,7 @@ agentir/
 
 **Roadmap:**
 
-- Sigma-lite rule evaluation and YARA-lite content matching over timeline events and evidence (not implemented in v0.6.0).
+- Sigma-lite rule evaluation and YARA-lite content matching over timeline events and evidence (not implemented in v0.6.1).
 - Signed custody logs, SIEM integrations/shipping, retention and encryption at rest for the evidence vault.
 - Live response collectors over SSH/Velociraptor-style agents; memory/context snapshot reconstruction.
 
