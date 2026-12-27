@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+title: "AgentIR"
+message: "If you use this software, please cite it as below."
+type: software
+authors:
+  - name: "Amirhosseing"
+repository-code: "https://github.com/Amirhosseing/agentir"
+url: "https://github.com/Amirhosseing/agentir"
+license: Apache-2.0
+version: "0.7.0"
+date-released: "2026-12-27"
+keywords: [AI agents, DFIR, forensics, evidence, MCP, security]
+abstract: Offline evidence preservation, integrity verification and timeline reconstruction for AI coding-agent investigations.

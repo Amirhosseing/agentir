@@ -33,6 +33,8 @@ Findings: 26  (critical 8, high 15, medium 3, low 0)
         rotate the credential, and inspect network egress logs around the event timestamps.
 ```
 
+**Evidence:** [comparison and scope](docs/comparison.md) · [benchmark method](docs/benchmark.md).
+
 ## Project status
 
 **Alpha (`v0.7.0`).** Offline collection, SHA-256 evidence vault, hash-chained and optionally Ed25519-signed custody log, integrity verification, Ed25519 detached manifest signing, nine harness parsers (Claude Code, Codex, OpenCode, Gemini CLI, Cursor `state.vscdb` read-only SQLite, GitHub Copilot CLI, OTel GenAI OTLP JSON traces/logs, Windows PowerShell PSReadLine history, Windows event log JSON/XML exports and binary `.evtx` logs) plus generic JSON/JSONL, 14 built-in forensic detections, user-supplied **Sigma-lite** and **YARA-lite** rules, a reconstructed timeline, multi-case merge, opt-in **SIEM shipping** (Splunk HEC, Elastic `_bulk`, OTLP/HTTP JSON), interactive HTML timeline filters, and text/JSON/JSONL/OCSF/HTML/Markdown reports are implemented and tested. Releases ship CycloneDX 1.5 SBOMs, GitHub build-provenance attestations and keyless cosign signatures; CodeQL and OpenSSF Scorecard run in CI.

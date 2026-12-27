@@ -4,6 +4,10 @@ All notable changes to AgentIR are documented here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- Repository CODEOWNERS, issue/PR templates, CITATION.cff and comparison/benchmark documentation.
+
 ### Planned
 
 - Retention and encryption at rest guidance for the evidence vault.
