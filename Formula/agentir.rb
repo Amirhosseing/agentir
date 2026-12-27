@@ -1,7 +1,7 @@
 class Agentir < Formula
   desc "Offline DFIR and evidence reconstruction for AI coding agents"
   homepage "https://github.com/Amirhosseing/agentir"
-  version "0.6.1"
+  version "0.7.0"
   license "Apache-2.0"
 
   livecheck do
@@ -11,21 +11,21 @@ class Agentir < Formula
 
   on_macos do
     if Hardware::CPU.arm?
-      url "https://github.com/Amirhosseing/agentir/releases/download/v0.6.1/agentir_0.6.1_darwin_arm64.tar.gz"
-      sha256 "bc3204913bf55a58cfb16eea2edc3e45730b9c1be488baeae8aa170555a07c40"
+      url "https://github.com/Amirhosseing/agentir/releases/download/v0.7.0/agentir_0.7.0_darwin_arm64.tar.gz"
+      sha256 "487c9834ca37090a4f318e36ecbf9e8f4e80e614158f66e926d96bea8efaa653"
     else
-      url "https://github.com/Amirhosseing/agentir/releases/download/v0.6.1/agentir_0.6.1_darwin_amd64.tar.gz"
-      sha256 "4d6047a14255a906e7e11a2b2f7bab122e03c5e7c98e9219e1704a12fd2b7f17"
+      url "https://github.com/Amirhosseing/agentir/releases/download/v0.7.0/agentir_0.7.0_darwin_amd64.tar.gz"
+      sha256 "232295fcb7a57da888588841e3b1729e36f50901f5442cbf160941e7a1b41ec3"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
-      url "https://github.com/Amirhosseing/agentir/releases/download/v0.6.1/agentir_0.6.1_linux_arm64.tar.gz"
-      sha256 "aae1d4d43e0bc80193e301cb27770dd9e74a504be976cec207e74a7920f7b270"
+      url "https://github.com/Amirhosseing/agentir/releases/download/v0.7.0/agentir_0.7.0_linux_arm64.tar.gz"
+      sha256 "15c819d3b639c2845e42a51f47257b5ef429f11724ed389c85b1dceb44df27df"
     else
-      url "https://github.com/Amirhosseing/agentir/releases/download/v0.6.1/agentir_0.6.1_linux_amd64.tar.gz"
-      sha256 "9ca845ed3deeea52ecf2d95d44b4eddf58aaddb2cd97f354efeab29fcaab6c49"
+      url "https://github.com/Amirhosseing/agentir/releases/download/v0.7.0/agentir_0.7.0_linux_amd64.tar.gz"
+      sha256 "ffcbeff65d826e5a4f3e83cb96a733a86667d052a2e326db9967dc128aa6b88c"
     end
   end
 
@@ -34,6 +34,6 @@ class Agentir < Formula
   end
 
   test do
-    assert_match "agentir 0.6.1", shell_output("#{bin}/agentir version")
+    assert_match "agentir 0.7.0", shell_output("#{bin}/agentir version")
   end
 end

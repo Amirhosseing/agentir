@@ -2,7 +2,7 @@
 # InstallerUrl, InstallerSha256 and RelativeFilePath from checksums.txt via
 # scripts/update_packaging.py.
 PackageIdentifier: Amirhosseing.AgentIR
-PackageVersion: 0.6.1
+PackageVersion: 0.7.0
 PackageLocale: en-US
 Publisher: Amirhosseing
 PublisherUrl: https://github.com/Amirhosseing
@@ -27,11 +27,11 @@ ReleaseNotesUrl: https://github.com/Amirhosseing/agentir/releases/latest
 Installers:
   - Architecture: x64
     InstallerType: zip
-    InstallerUrl: https://github.com/Amirhosseing/agentir/releases/download/v0.6.1/agentir_0.6.1_windows_amd64.zip
-    InstallerSha256: c632862b4621e7bf44d9946b7dd5a9e12fad780574b7a75f192c420186223b60
+    InstallerUrl: https://github.com/Amirhosseing/agentir/releases/download/v0.7.0/agentir_0.7.0_windows_amd64.zip
+    InstallerSha256: 32f2c813f996bd44aeda4c986b9751b5486524479f55a64409b2972f9fd877b8
     NestedInstallerType: portable
     NestedInstallerFiles:
-      - RelativeFilePath: agentir_0.6.1_windows_amd64/agentir.exe
+      - RelativeFilePath: agentir_0.7.0_windows_amd64/agentir.exe
         PortableCommandAlias: agentir
 ManifestType: singleton
 ManifestVersion: 1.6.0
