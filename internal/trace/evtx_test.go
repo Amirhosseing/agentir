@@ -291,6 +291,14 @@ func TestEVTXMalformedAndTruncated(t *testing.T) {
 	if err == nil || len(recs) != 0 || len(warns) == 0 {
 		t.Errorf("bad chunk magic: recs=%d warns=%v err=%v", len(recs), warns, err)
 	}
+	// A corrupt/free chunk followed by a valid chunk is skipped with a warning
+	// and the later chunk is still decoded (log-wrap layout).
+	twoChunks := append(append([]byte(nil), good...), good[4096:]...)
+	copy(twoChunks[4096:], "FreeChnk")
+	recs, warns, err = DecodeEVTX(twoChunks)
+	if err != nil || len(recs) != 1 || len(warns) == 0 {
+		t.Errorf("free chunk + valid chunk: recs=%d warns=%v err=%v", len(recs), warns, err)
+	}
 	// Record size trailer mismatch -> warning, no panic.
 	badTrailer := append([]byte(nil), good...)
 	binary.LittleEndian.PutUint32(badTrailer[4096+0x200+4:], 9999)

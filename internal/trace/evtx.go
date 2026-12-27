@@ -33,7 +33,7 @@ const (
 	evtxFileHeaderSize   = 4096
 	evtxChunkSize        = 65536
 	evtxRecordHeaderSize = 0x18
-	evtxRecordMagic      = 0x2a2a0000
+	evtxRecordMagic      = 0x00002a2a
 	evtxMaxSubstitutions = 4096
 	evtxMaxNodes         = 20000
 	evtxMaxDepth         = 12
@@ -90,13 +90,21 @@ func DecodeEVTX(data []byte) ([]string, []string, error) {
 	var out []string
 	var warns []string
 	off := evtxFileHeaderSize
-	chunks := 0
-	for off+evtxChunkSize <= len(data) && chunks < evtxMaxChunks {
+	scanned, valid := 0, 0
+	for off+evtxChunkSize <= len(data) && scanned < evtxMaxChunks {
 		chunk := data[off : off+evtxChunkSize]
+		scanned++
 		if string(chunk[:8]) != "ElfChnk\x00" {
-			warns = append(warns, fmt.Sprintf("chunk %d at 0x%x: missing ElfChnk magic; stopping chunk scan", chunks, off))
-			break
+			// Free/stale chunks after a log wrap (or beyond the declared
+			// count) do not carry the chunk magic; skip them and keep
+			// scanning later chunks, bounded warnings.
+			if len(warns) < 8 {
+				warns = append(warns, fmt.Sprintf("chunk %d at 0x%x: missing ElfChnk magic; skipped", scanned-1, off))
+			}
+			off += evtxChunkSize
+			continue
 		}
+		valid++
 		d := &evtxDecoder{
 			chunk:     chunk,
 			names:     map[uint32]string{},
@@ -105,13 +113,12 @@ func DecodeEVTX(data []byte) ([]string, []string, error) {
 		out = append(out, d.decodeChunk()...)
 		warns = append(warns, d.warns...)
 		off += evtxChunkSize
-		chunks++
 	}
-	if chunks == 0 {
+	if valid == 0 {
 		return nil, warns, fmt.Errorf("no EVTX chunks found (header declares %d chunk(s), file is %d bytes)", chunkCount, len(data))
 	}
-	if chunkCount > 0 && chunks != chunkCount {
-		warns = append(warns, fmt.Sprintf("EVTX header declares %d chunk(s) but %d were decoded", chunkCount, chunks))
+	if chunkCount > 0 && valid != chunkCount {
+		warns = append(warns, fmt.Sprintf("EVTX header declares %d chunk(s) but %d valid chunk(s) were decoded", chunkCount, valid))
 	}
 	return out, warns, nil
 }
@@ -135,8 +142,8 @@ func (d *evtxDecoder) decodeChunk() []string {
 	// next_record_offset at 0x30 bounds the record area. Tolerate bogus values
 	// by falling back to the chunk trailer.
 	next := int(binary.LittleEndian.Uint32(d.chunk[0x30:]))
-	if next <= 0x200 || next > len(d.chunk)-4 {
-		next = len(d.chunk) - 4
+	if next <= 0x200 || next > len(d.chunk) {
+		next = len(d.chunk)
 	}
 	var out []string
 	off := 0x200
@@ -168,12 +175,17 @@ func allZeroBytes(b []byte) bool {
 	return true
 }
 
+// decodeRecord decodes the record starting at chunk-relative offset off.
+// limit is the start of the next record (or the end of the record area); the
+// record's final 4-byte size trailer sits at [off+size-4, off+size) and may
+// reach the end of the 64 KiB chunk (a chunk's next_record_offset is capped
+// at 0x10000 even when the last record's trailer ends exactly there).
 func (d *evtxDecoder) decodeRecord(off, limit int) (string, int, error) {
-	if off+evtxRecordHeaderSize+4 > limit {
+	if off+evtxRecordHeaderSize+4 > len(d.chunk) {
 		return "", 0, fmt.Errorf("truncated record header")
 	}
 	size := int(binary.LittleEndian.Uint32(d.chunk[off+4:]))
-	if size < evtxRecordHeaderSize+4+4 || off+size > limit {
+	if size < evtxRecordHeaderSize+4+4 || off+size > len(d.chunk) || off+size-4 > limit {
 		return "", 0, fmt.Errorf("invalid record size %d", size)
 	}
 	size2 := int(binary.LittleEndian.Uint32(d.chunk[off+size-4:]))
@@ -308,7 +320,7 @@ func (d *evtxDecoder) templateAt(off uint32) (*bxTemplate, error) {
 		return nil, fmt.Errorf("template at 0x%x has invalid length %d", off, dataLen)
 	}
 	data := d.chunk[o+0x18 : o+0x18+dataLen]
-	p := &bxmlParser{d: d, data: data}
+	p := &bxmlParser{d: d, data: data, chunkBase: o + 0x18}
 	root, err := p.parseFragment()
 	if err != nil {
 		return nil, fmt.Errorf("template at 0x%x: %w", off, err)
@@ -334,10 +346,26 @@ type bxAttr struct {
 }
 
 type bxmlParser struct {
-	d     *evtxDecoder
-	data  []byte
-	pos   int
-	nodes int
+	d         *evtxDecoder
+	data      []byte
+	pos       int
+	nodes     int
+	chunkBase int // chunk-relative offset of the template data start (0x18 + template offset)
+}
+
+// nameEnd returns the chunk-relative end offset of the inline NameStringNode
+// at chunk-relative offset off, or -1 when it is not well-formed.
+func (p *bxmlParser) nameEnd(off uint32) int {
+	o := int(off)
+	if o < 0 || o+8 > len(p.d.chunk) {
+		return -1
+	}
+	n := int(binary.LittleEndian.Uint16(p.d.chunk[o+6:]))
+	end := o + 8 + n*2 + 2 // 8-byte header + UTF-16 chars + 2-byte NUL (structures are 4-byte aligned by their own length fields)
+	if end > len(p.d.chunk) {
+		return -1
+	}
+	return end - p.chunkBase
 }
 
 func (p *bxmlParser) parseFragment() (*bxNode, error) {
@@ -374,6 +402,18 @@ func (p *bxmlParser) parseElement(depth int) (*bxNode, error) {
 	}
 	nameOff := binary.LittleEndian.Uint32(p.data[p.pos+7:])
 	p.pos += 11
+	// Real Windows logs inline a NameStringNode directly after the fixed part
+	// of the open-element token when the name was not defined earlier in the
+	// chunk; its offset equals the current chunk-relative position. Advance
+	// past the inline name structure (next_offset dword, hash word, length
+	// word, UTF-16 chars, NUL terminator) so the attribute-list size, attribute
+	// tokens and children that follow line up. The optional attribute-list
+	// size dword (flags & 0x04) comes after the inline name string.
+	if nameOff >= uint32(p.chunkBase) {
+		if nameEnd := p.nameEnd(nameOff); nameEnd > p.pos && nameEnd <= len(p.data) {
+			p.pos = nameEnd
+		}
+	}
 	if tok>>4&0x04 != 0 {
 		if p.pos+4 > len(p.data) {
 			return nil, fmt.Errorf("truncated attribute-list size")
@@ -385,68 +425,82 @@ func (p *bxmlParser) parseElement(depth int) (*bxNode, error) {
 		return nil, err
 	}
 	node := &bxNode{name: name}
+	// Attributes come first, each as an ATTRIBUTE token (0x06) followed by its
+	// value (inline VALUE or substitution). The list ends at the close-start
+	// token (0x02) for elements with content or close-empty (0x03) for empty
+	// elements.
 	for {
 		if p.pos >= len(p.data) {
 			return nil, fmt.Errorf("truncated element %q", name)
 		}
 		t := p.data[p.pos] & 0x0F
-		switch t {
-		case 0x02: // close start element: children follow until close element
-			p.pos++
-			for {
-				if p.pos >= len(p.data) {
-					return nil, fmt.Errorf("unterminated element %q", name)
-				}
-				ct := p.data[p.pos] & 0x0F
-				if ct == 0x04 || ct == 0x00 {
-					p.pos++
-					return node, nil
-				}
-				if err := p.parseContent(node, depth); err != nil {
-					return nil, err
-				}
+		if t != 0x06 {
+			break
+		}
+		if p.pos+5 > len(p.data) {
+			return nil, fmt.Errorf("truncated attribute token in %q", name)
+		}
+		aNameOff := binary.LittleEndian.Uint32(p.data[p.pos+1:])
+		p.pos += 5
+		if aNameOff >= uint32(p.chunkBase) {
+			if nameEnd := p.nameEnd(aNameOff); nameEnd > p.pos && nameEnd <= len(p.data) {
+				p.pos = nameEnd
 			}
-		case 0x03: // close empty element
-			p.pos++
-			return node, nil
-		case 0x06: // attribute
-			if p.pos+5 > len(p.data) {
-				return nil, fmt.Errorf("truncated attribute token in %q", name)
-			}
-			aNameOff := binary.LittleEndian.Uint32(p.data[p.pos+1:])
-			p.pos += 5
-			aName, err := p.d.nameAt(aNameOff)
+		}
+		aName, err := p.d.nameAt(aNameOff)
+		if err != nil {
+			return nil, err
+		}
+		if p.pos >= len(p.data) {
+			return nil, fmt.Errorf("truncated attribute value in %q", name)
+		}
+		vt := p.data[p.pos] & 0x0F
+		switch vt {
+		case 0x05:
+			s, err := p.parseInlineValue()
 			if err != nil {
 				return nil, err
 			}
-			if p.pos >= len(p.data) {
-				return nil, fmt.Errorf("truncated attribute value in %q", name)
+			node.attrs = append(node.attrs, bxAttr{name: aName, val: xmlEscapeText(s)})
+		case 0x0D, 0x0E:
+			if p.pos+4 > len(p.data) {
+				return nil, fmt.Errorf("truncated substitution in attribute %q", aName)
 			}
-			vt := p.data[p.pos] & 0x0F
-			switch vt {
-			case 0x05:
-				s, err := p.parseInlineValue()
-				if err != nil {
-					return nil, err
-				}
-				node.attrs = append(node.attrs, bxAttr{name: aName, val: xmlEscapeText(s)})
-			case 0x0D, 0x0E:
-				if p.pos+4 > len(p.data) {
-					return nil, fmt.Errorf("truncated substitution in attribute %q", aName)
-				}
-				idx := int(binary.LittleEndian.Uint16(p.data[p.pos+1:]))
-				p.pos += 4
-				if vt == 0x0D {
-					node.attrs = append(node.attrs, bxAttr{name: aName, val: subMarker(idx, false)})
-				} else {
-					node.attrs = append(node.attrs, bxAttr{name: aName, val: subMarker(idx, true), cond: true})
-				}
-			default:
-				return nil, fmt.Errorf("unsupported attribute value token 0x%02x in %q", vt, name)
+			idx := int(binary.LittleEndian.Uint16(p.data[p.pos+1:]))
+			p.pos += 4
+			if vt == 0x0D {
+				node.attrs = append(node.attrs, bxAttr{name: aName, val: subMarker(idx, false)})
+			} else {
+				node.attrs = append(node.attrs, bxAttr{name: aName, val: subMarker(idx, true), cond: true})
 			}
 		default:
-			return nil, fmt.Errorf("unexpected token 0x%02x in element %q", t, name)
+			return nil, fmt.Errorf("unsupported attribute value token 0x%02x in %q", vt, name)
 		}
+	}
+	if p.pos >= len(p.data) {
+		return nil, fmt.Errorf("truncated element %q", name)
+	}
+	switch p.data[p.pos] & 0x0F {
+	case 0x02: // close start element: children follow until close element
+		p.pos++
+		for {
+			if p.pos >= len(p.data) {
+				return nil, fmt.Errorf("unterminated element %q", name)
+			}
+			ct := p.data[p.pos] & 0x0F
+			if ct == 0x04 || ct == 0x00 {
+				p.pos++
+				return node, nil
+			}
+			if err := p.parseContent(node, depth); err != nil {
+				return nil, err
+			}
+		}
+	case 0x03: // close empty element
+		p.pos++
+		return node, nil
+	default:
+		return nil, fmt.Errorf("unexpected token 0x%02x in element %q (want close-start or close-empty)", p.data[p.pos], name)
 	}
 }
 

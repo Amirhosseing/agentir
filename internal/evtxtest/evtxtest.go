@@ -15,7 +15,6 @@ import (
 const (
 	fileHeaderSize = 4096
 	chunkSize      = 65536
-	nameBase       = 0x8000
 )
 
 // BinXML value types used by the builder.
@@ -224,16 +223,41 @@ type Record struct {
 	Subs      []Sub
 }
 
+// expandedTemplate returns the template data with each element/attribute
+// NameStringNode inlined directly after its name-offset dword (the layout
+// Windows writes when a name is first used in a chunk). nameAt[i] is the
+// offset inside the returned slice of the i-th name-offset dword, to be
+// patched with the chunk-relative address of the following NameStringNode.
+func expandedTemplate(t *Template) (data []byte, nameAt []int) {
+	cur := 0
+	for _, nr := range t.names {
+		data = append(data, t.data[cur:nr.pos]...)
+		nameAt = append(nameAt, len(data))
+		data = binary.LittleEndian.AppendUint32(data, 0) // patched later
+		u := utf16le(nr.name)
+		data = binary.LittleEndian.AppendUint32(data, 0) // next_offset
+		data = binary.LittleEndian.AppendUint16(data, 0) // hash
+		data = binary.LittleEndian.AppendUint16(data, uint16(len(u)/2))
+		data = append(data, u...)
+		data = append(data, 0, 0) // UTF-16 NUL terminator
+		cur = nr.pos + 4
+	}
+	data = append(data, t.data[cur:]...)
+	return data, nameAt
+}
+
 // BuildFile assembles a synthetic .evtx file containing the records in one
 // chunk. A template first used by a record is embedded in that record
 // (resident); later records referencing the same *Template point back to it.
+// Element and attribute names are inlined as NameStringNodes inside the
+// template data, matching the layout of Windows-written logs.
 func BuildFile(records []Record) []byte {
 	chunk := make([]byte, chunkSize)
 	copy(chunk[0:], "ElfChnk\x00")
 	next := 0x200
 	tplOffsets := map[*Template]int{}
-	nameOffsets := map[string]int{}
-	nextName := nameBase
+	expanded := map[*Template][]byte{}
+	nameAt := map[*Template][]int{}
 	first, last := uint64(0), uint64(0)
 	var lastOff int
 	for i, rec := range records {
@@ -242,7 +266,7 @@ func BuildFile(records []Record) []byte {
 		}
 		last = rec.RecordNum
 		r := next
-		binary.LittleEndian.PutUint32(chunk[r:], 0x2a2a0000)
+		binary.LittleEndian.PutUint32(chunk[r:], 0x00002a2a) // bytes 2a 2a 00 00
 		binary.LittleEndian.PutUint64(chunk[r+8:], rec.RecordNum)
 		binary.LittleEndian.PutUint64(chunk[r+16:], filetime(rec.Time))
 		p := r + 0x18
@@ -256,6 +280,9 @@ func BuildFile(records []Record) []byte {
 		} else {
 			tplOff := p + 10
 			tplOffsets[rec.Template] = tplOff
+			td, at := expandedTemplate(rec.Template)
+			expanded[rec.Template] = td
+			nameAt[rec.Template] = at
 			binary.LittleEndian.PutUint32(chunk[p+6:], uint32(tplOff))
 			p += 10
 			// Resident template definition: next_offset, template_id, GUID, data_length, data.
@@ -264,9 +291,14 @@ func BuildFile(records []Record) []byte {
 			for k := 0; k < 16; k++ {
 				chunk[p+8+k] = byte(k + 1)
 			}
-			td := rec.Template.data
 			binary.LittleEndian.PutUint32(chunk[p+0x14:], uint32(len(td)))
 			copy(chunk[p+0x18:], td)
+			// Patch each name-offset dword to the chunk-relative address of
+			// the NameStringNode immediately after it.
+			base := p + 0x18
+			for _, pos := range at {
+				binary.LittleEndian.PutUint32(chunk[base+pos:], uint32(base+pos+4))
+			}
 			p += 0x18 + len(td)
 		}
 		// Substitution array: count, declarations (size, type, pad), values.
@@ -287,27 +319,6 @@ func BuildFile(records []Record) []byte {
 		binary.LittleEndian.PutUint32(chunk[p:], uint32(size))
 		lastOff = r
 		next = p + 4
-	}
-	// Patch element/attribute name offsets and place NameStringNodes after
-	// the record area (starting at nameBase).
-	for tpl, tplOff := range tplOffsets {
-		base := tplOff + 0x18
-		for _, nr := range tpl.names {
-			off, ok := nameOffsets[nr.name]
-			if !ok {
-				u := utf16le(nr.name)
-				off = nextName
-				binary.LittleEndian.PutUint32(chunk[off:], 0)
-				binary.LittleEndian.PutUint16(chunk[off+4:], 0)
-				binary.LittleEndian.PutUint16(chunk[off+6:], uint16(len(u)/2))
-				copy(chunk[off+8:], u)
-				chunk[off+8+len(u)] = 0
-				chunk[off+8+len(u)+1] = 0
-				nextName = off + 8 + len(u) + 4
-				nameOffsets[nr.name] = off
-			}
-			binary.LittleEndian.PutUint32(chunk[base+nr.pos:], uint32(off))
-		}
 	}
 	// Chunk header fields.
 	binary.LittleEndian.PutUint64(chunk[0x08:], first)
