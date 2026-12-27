@@ -53,7 +53,11 @@ func ParseSources(sources []Source, opt Options) ([]Event, []string, int) {
 		case FormatPowerShell:
 			events, warningsOut, redCount = parsePowerShell(src, opt)
 		case FormatWinEvent:
-			events, warningsOut, redCount = parseWinEvent(src, opt)
+			if LooksEVTXBytes(src.Data) {
+				events, warningsOut, redCount = parseEVTX(src, opt)
+			} else {
+				events, warningsOut, redCount = parseWinEvent(src, opt)
+			}
 		default:
 			events, warningsOut, redCount = parseGeneric(src, opt)
 		}
@@ -102,7 +106,7 @@ func normalizeFormat(f string) string {
 		return FormatOTel
 	case "powershell", "pwsh", "psreadline":
 		return FormatPowerShell
-	case "winevent", "winlog", "windows-eventlog", "eventlog", "windows":
+	case "winevent", "winlog", "windows-eventlog", "eventlog", "windows", "evtx":
 		return FormatWinEvent
 	default:
 		return FormatGeneric
@@ -197,6 +201,11 @@ func LooksCursorBytes(data []byte) bool {
 
 // DetectFormat inspects data/path and returns a harness format name.
 func DetectFormat(data []byte, path string) string {
+	// Binary Windows Event Log (.evtx) is checked before any UTF-16/UTF-8
+	// normalization because the file starts with an ASCII magic.
+	if LooksEVTXBytes(data) {
+		return FormatWinEvent
+	}
 	trimmed := bytes.TrimSpace(normalizeTextBytes(data))
 	if LooksCursorBytes(trimmed) {
 		return FormatCursor

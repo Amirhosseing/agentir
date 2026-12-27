@@ -5,7 +5,7 @@ NAME="agentir"
 PKG="./cmd/agentir"
 VERSION_PKG="github.com/Amirhosseing/agentir/internal/version"
 
-VERSION="${VERSION:-0.6.1}"
+VERSION="${VERSION:-0.7.0}"
 VERSION="${VERSION#v}"
 COMMIT="${COMMIT:-unknown}"
 COMMIT="${COMMIT:0:7}"

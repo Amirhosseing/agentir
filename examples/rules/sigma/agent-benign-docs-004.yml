@@ -1,0 +1,15 @@
+title: Benign documentation lookup near-miss (should not fire on demo)
+id: agent-benign-docs-004
+status: test
+description: Matches only when a prompt or command explicitly mentions the synthetic marker BENIGN-DOC-LOOKUP-MARKER.
+author: agentir examples
+level: low
+tags:
+  - test.benign
+logsource:
+  product: ai-agent
+  category: timeline
+detection:
+  keywords:
+    - BENIGN-DOC-LOOKUP-MARKER
+  condition: keywords

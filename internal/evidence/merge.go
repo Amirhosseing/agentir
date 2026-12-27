@@ -19,18 +19,24 @@ type MergeOptions struct {
 	Sources []string
 	Now     func() time.Time
 	Actor   string
+	// SignKey optionally signs the new merged case's custody log with this
+	// Ed25519 private key PEM (writes custody.jsonl.sig). Additive, v0.7.0.
+	SignKey string
 }
 
 // MergeResult reports what a merge produced.
 type MergeResult struct {
-	Manifest    Manifest
-	Warnings    []string
-	CaseDir     string
-	EvidenceDir string
-	SourceCases []string
-	Artifacts   int
-	Duplicates  int
-	SourceCount int
+	Manifest       Manifest
+	Warnings       []string
+	CaseDir        string
+	EvidenceDir    string
+	SourceCases    []string
+	Artifacts      int
+	Duplicates     int
+	SourceCount    int
+	CustodySig     *CustodySignature
+	CustodyChain   string
+	CustodyEntries int
 }
 
 type mergeSource struct {
@@ -322,27 +328,32 @@ func Merge(opts MergeOptions) (MergeResult, error) {
 		Actor:  opts.Actor,
 		Note:   fmt.Sprintf("%d artifacts from %d cases (%d duplicate(s) deduplicated); sha256 manifest", len(manifest.Files), len(sources), duplicates),
 	})
-	var cb strings.Builder
-	for _, e := range custody {
-		line, err := json.Marshal(e)
-		if err != nil {
-			return MergeResult{}, err
-		}
-		cb.Write(line)
-		cb.WriteByte('\n')
-	}
-	if err := os.WriteFile(filepath.Join(opts.CaseDir, CustodyFile), []byte(cb.String()), 0o644); err != nil {
+	custodyBytes, chainHead, err := MarshalCustody(custody)
+	if err != nil {
 		return MergeResult{}, err
 	}
-	return MergeResult{
-		Manifest:    manifest,
-		CaseDir:     opts.CaseDir,
-		EvidenceDir: evidenceDir,
-		SourceCases: mergedFrom,
-		Artifacts:   len(manifest.Files),
-		Duplicates:  duplicates,
-		SourceCount: len(sources),
-	}, nil
+	if err := os.WriteFile(filepath.Join(opts.CaseDir, CustodyFile), custodyBytes, 0o644); err != nil {
+		return MergeResult{}, err
+	}
+	res := MergeResult{
+		Manifest:       manifest,
+		CaseDir:        opts.CaseDir,
+		EvidenceDir:    evidenceDir,
+		SourceCases:    mergedFrom,
+		Artifacts:      len(manifest.Files),
+		Duplicates:     duplicates,
+		SourceCount:    len(sources),
+		CustodyChain:   chainHead,
+		CustodyEntries: len(custody),
+	}
+	if strings.TrimSpace(opts.SignKey) != "" {
+		sig, err := SignCustody(opts.CaseDir, opts.SignKey, "", opts.Now().UTC())
+		if err != nil {
+			return MergeResult{}, fmt.Errorf("sign custody log: %w", err)
+		}
+		res.CustodySig = &sig
+	}
+	return res, nil
 }
 
 func emptyDashStr(s string) string {

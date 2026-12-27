@@ -25,3 +25,8 @@ Thumbs.db
 *.key
 *.vscdb
 !examples/demo/home/.cursor/state.vscdb
+
+# Python bytecode
+__pycache__/
+*.pyc
+

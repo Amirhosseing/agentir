@@ -19,24 +19,30 @@ type VerificationEntry struct {
 	Error        string `json:"error,omitempty"`
 }
 
-// SignatureCheck is the optional manifest signature verification result.
+// SignatureCheck is the optional manifest or custody signature verification
+// result. Status is "valid", "invalid" or "absent" (additive, v0.7.0).
 type SignatureCheck struct {
-	Verified bool   `json:"verified"`
-	KeyID    string `json:"key_id,omitempty"`
-	SignedAt string `json:"signed_at,omitempty"`
-	Error    string `json:"error,omitempty"`
+	Status    string `json:"status,omitempty"`
+	Verified  bool   `json:"verified"`
+	KeyID     string `json:"key_id,omitempty"`
+	SignedAt  string `json:"signed_at,omitempty"`
+	ChainHead string `json:"chain_head,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
-// VerificationReport is the result of verifying a case vault.
+// VerificationReport is the result of verifying a case vault. CustodyChain
+// and CustodySignature are additive v0.7.0 fields.
 type VerificationReport struct {
-	Schema     string              `json:"schema"`
-	Files      int                 `json:"files"`
-	OKCount    int                 `json:"verified"`
-	Failed     int                 `json:"failed"`
-	OK         bool                `json:"ok"`
-	Entries    []VerificationEntry `json:"entries"`
-	Unexpected []string            `json:"unexpected_files,omitempty"`
-	Signature  *SignatureCheck     `json:"signature,omitempty"`
+	Schema           string              `json:"schema"`
+	Files            int                 `json:"files"`
+	OKCount          int                 `json:"verified"`
+	Failed           int                 `json:"failed"`
+	OK               bool                `json:"ok"`
+	Entries          []VerificationEntry `json:"entries"`
+	Unexpected       []string            `json:"unexpected_files,omitempty"`
+	Signature        *SignatureCheck     `json:"signature,omitempty"`
+	CustodyChain     *CustodyChainReport `json:"custody_chain,omitempty"`
+	CustodySignature *SignatureCheck     `json:"custody_signature,omitempty"`
 }
 
 // Verify checks every manifest artifact's SHA-256 and size and flags extra
@@ -102,6 +108,59 @@ func Verify(caseDir string) (VerificationReport, error) {
 		})
 	}
 	sort.Strings(rep.Unexpected)
-	rep.OK = rep.Failed == 0 && len(rep.Unexpected) == 0
+	// Custody log hash chain (additive, v0.7.0): a broken chain fails
+	// verification; legacy unchained logs are reported but not failed.
+	chain, cerr := VerifyCustodyChain(caseDir)
+	if cerr != nil {
+		chain = CustodyChainReport{Status: "invalid", Error: cerr.Error()}
+	}
+	rep.CustodyChain = &chain
+	rep.OK = rep.Failed == 0 && len(rep.Unexpected) == 0 && chain.Status != "invalid"
 	return rep, nil
+}
+
+// CheckCustodySignature verifies a detached custody signature with a pinned
+// public key. It always returns a non-nil SignatureCheck whose Status is
+// "valid", "invalid" or "absent" (when no custody.jsonl.sig exists and no
+// explicit sigPath was given). Verification fails closed on any mismatch.
+func CheckCustodySignature(caseDir, pubPath, sigPath string) *SignatureCheck {
+	check := &SignatureCheck{}
+	path := sigPath
+	if path == "" {
+		path = CustodySignaturePath(caseDir)
+		if _, err := os.Stat(path); err != nil {
+			check.Status = "absent"
+			check.Error = "no custody.jsonl.sig in case directory"
+			return check
+		}
+	}
+	sig, err := VerifyCustodySignature(caseDir, pubPath, path)
+	if err != nil {
+		check.Status = "invalid"
+		check.Error = err.Error()
+		return check
+	}
+	check.Status = "valid"
+	check.Verified = true
+	check.KeyID = sig.KeyID
+	check.SignedAt = sig.SignedAt
+	check.ChainHead = sig.ChainHead
+	return check
+}
+
+// CheckManifestSignature verifies a detached manifest signature with a pinned
+// public key, returning a SignatureCheck with Status valid or invalid.
+func CheckManifestSignature(caseDir, pubPath, sigPath string) *SignatureCheck {
+	check := &SignatureCheck{}
+	sig, err := VerifyManifest(caseDir, pubPath, sigPath)
+	if err != nil {
+		check.Status = "invalid"
+		check.Error = err.Error()
+		return check
+	}
+	check.Status = "valid"
+	check.Verified = true
+	check.KeyID = sig.KeyID
+	check.SignedAt = sig.SignedAt
+	return check
 }

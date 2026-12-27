@@ -12,12 +12,15 @@ import (
 )
 
 // CaseInfo is included when the target was a collected case directory.
+// CustodyChain and CustodySignature are additive v0.7.0 fields.
 type CaseInfo struct {
-	CaseDir           string              `json:"case_dir"`
-	Verified          bool                `json:"verified"`
-	SignatureVerified bool                `json:"signature_verified,omitempty"`
-	Signature         *evidence.Signature `json:"signature,omitempty"`
-	Manifest          evidence.Manifest   `json:"manifest"`
+	CaseDir           string                       `json:"case_dir"`
+	Verified          bool                         `json:"verified"`
+	SignatureVerified bool                         `json:"signature_verified,omitempty"`
+	Signature         *evidence.Signature          `json:"signature,omitempty"`
+	CustodyChain      *evidence.CustodyChainReport `json:"custody_chain,omitempty"`
+	CustodySignature  *evidence.SignatureCheck     `json:"custody_signature,omitempty"`
+	Manifest          evidence.Manifest            `json:"manifest"`
 }
 
 // Summary aggregates timeline and finding counts.
@@ -184,6 +187,9 @@ func RenderText(r Report) string {
 			b.WriteString("  summary: " + f.Summary + "\n")
 			b.WriteString("  evidence: " + f.Evidence + "\n")
 			b.WriteString("  events: " + strings.Join(f.EventIDs, ", ") + "\n")
+			if f.Source != "" {
+				b.WriteString("  source: " + f.Source + "\n")
+			}
 			if f.Recommendation != "" {
 				b.WriteString("  next: " + f.Recommendation + "\n")
 			}

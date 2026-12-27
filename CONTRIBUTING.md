@@ -8,6 +8,8 @@ Thanks for helping improve offline forensics for AI coding agents.
 - New detections with positive **and** benign near-miss demo events.
 - Evidence collection helpers (platform-specific artifact locations, shell histories).
 - Report formats (OCSF/JSONL timeline export, SARIF) and usability improvements.
+- Sigma-lite / YARA-lite subset improvements (more field modifiers, value types, condition operators) with synthetic rule fixtures and tests; unsupported syntax must stay a clear load error.
+- SIEM payload formats and shipping hardening (see `docs/siem.md`); tests must stay offline (`httptest` only).
 - Documentation, threat-model refinements and tests.
 - Bug reports with **synthetic** reproductions only. Never attach real cases, logs, credentials, account IDs or prompts.
 
@@ -32,14 +34,18 @@ python3 scripts/make-sbom.py --help
 | Path | Purpose |
 |---|---|
 | `cmd/agentir/` | CLI commands and exit codes |
-| `internal/evidence/` | Collection, manifest/custody, hashing, verification, safe paths |
-| `internal/trace/` | Event model, redactor, format detection, parsers |
-| `internal/detect/` | Rules, matchers, sequence correlation, finding IDs |
-| `internal/report/` | Text, JSON, HTML, Markdown renderers |
+| `internal/evidence/` | Collection, manifest/custody, hash chain, Ed25519 signing (`manifest.json.sig`, `custody.jsonl.sig`), merge, verification, safe paths |
+| `internal/trace/` | Event model, redactor, format detection, parsers (including stdlib-only `.evtx`) |
+| `internal/evtxtest/` | Synthetic `.evtx` builder used only by tests |
+| `internal/detect/` | Built-in rules, Sigma-lite YAML loader/evaluator, YARA-lite parser/matcher, finding IDs |
+| `internal/siem/` | Splunk HEC, Elastic `_bulk` and OTLP/HTTP JSON payload builders and bounded-retry HTTP shipper |
+| `internal/report/` | Text, JSON, JSONL, OCSF, HTML, Markdown renderers |
 | `internal/schemacheck/` | stdlib JSON Schema validator and report schema tests |
 | `schemas/` | Published JSON Schema (`agentir.report/v1`), notes and demo fixture |
 | `scripts/` | `build-release.sh` (cross-platform archives) and `make-sbom.py` (CycloneDX 1.5 SBOM generator, stdlib Python 3) |
 | `examples/demo/home/` | Synthetic multi-harness demo artifacts |
+| `examples/rules/` | Example Sigma-lite (`sigma/*.yml`) and YARA-lite (`yara/*.yar`) rules used by tests and docs |
+| `docs/` | Case format, harness formats, built-in detections, user rules, SIEM shipping, threat model |
 
 ## Adding a detection
 
@@ -68,6 +74,14 @@ Rules must:
 4. Add a synthetic sample under `examples/demo/home/` and tests in `internal/trace/trace_test.go` (including auto-detection).
 5. Document only the input shapes you actually tested; list unrecognized shapes as limitations.
 6. Update `docs/harness-formats.md`, README and CHANGELOG.
+
+For binary formats like `.evtx`, build fixtures in code (see `internal/evtxtest`) instead of committing binary blobs, bound every offset/length/count, skip corrupt records with warnings, and add a bounded `Fuzz*` target.
+
+## Changing custody logs, user rules or SIEM shipping
+
+- **Custody chain/signature:** never silently drop `prev_hash`/`hash` from new logs; keep legacy unchained logs verifiable (`unchained`) and make invalid chains/signatures fail closed. Add unit tests for tamper, wrong key, broken link, legacy log and `collect/merge --sign-key`.
+- **Sigma-lite / YARA-lite:** document every supported field/modifier/operator in `docs/rules.md`; anything unsupported must be a load error. Keep rules local-file only, bound file/string/regex sizes, use Go RE2, and add positive, negative and malformed-rule tests plus a bounded fuzz target. Example rules live in `examples/rules/`.
+- **SIEM shipping:** stdlib `net/http` only; tokens come from `--token-file` or env and must never be logged or put in summaries/payload bodies; `--dry-run` must make no requests; tests must use `httptest` servers only (no real endpoints). `ship` is the only package allowed to perform network I/O.
 
 ## Changing the case format
 
@@ -110,8 +124,8 @@ Rules must:
 - [ ] `go vet ./...` passes.
 - [ ] Workflow YAML stays valid and new actions are pinned to verified commit SHAs.
 - [ ] `go run ./cmd/agentir doctor` reports `14/14` (or updated rule total) and `benign session findings: 0`.
-- [ ] Positive and benign tests added for new behavior.
-- [ ] Docs (README, harness formats, detections, case format, threat model, CHANGELOG) updated.
+- [ ] Positive and benign tests added for new behavior (fuzz seeds for new parsers/rules).
+- [ ] Docs (README, harness formats, detections, rules, SIEM, case format, threat model, CHANGELOG) updated.
 - [ ] No real evidence, secrets or account identifiers in the PR.
 
 ## Community expectations

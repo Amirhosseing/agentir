@@ -24,14 +24,20 @@ type CollectOptions struct {
 	MaxFiles     int
 	Now          func() time.Time
 	Actor        string
+	// SignKey optionally signs the custody log with this Ed25519 private key
+	// PEM at collection time (writes custody.jsonl.sig). Additive, v0.7.0.
+	SignKey string
 }
 
 // CollectResult reports what was collected.
 type CollectResult struct {
-	Manifest    Manifest
-	Warnings    []string
-	CaseDir     string
-	EvidenceDir string
+	Manifest       Manifest
+	Warnings       []string
+	CaseDir        string
+	EvidenceDir    string
+	CustodySig     *CustodySignature
+	CustodyChain   string
+	CustodyEntries int
 }
 
 type knownPath struct {
@@ -393,19 +399,22 @@ func Collect(opts CollectOptions) (CollectResult, error) {
 		Actor:  opts.Actor,
 		Note:   fmt.Sprintf("%d artifacts; sha256 manifest", len(manifest.Files)),
 	})
-	var cb strings.Builder
-	for _, e := range custody {
-		line, err := json.Marshal(e)
-		if err != nil {
-			return CollectResult{}, err
-		}
-		cb.Write(line)
-		cb.WriteByte('\n')
-	}
-	if err := os.WriteFile(filepath.Join(opts.CaseDir, CustodyFile), []byte(cb.String()), 0o644); err != nil {
+	custodyBytes, chainHead, err := MarshalCustody(custody)
+	if err != nil {
 		return CollectResult{}, err
 	}
-	return CollectResult{Manifest: manifest, Warnings: warnings, CaseDir: opts.CaseDir, EvidenceDir: evidenceDir}, nil
+	if err := os.WriteFile(filepath.Join(opts.CaseDir, CustodyFile), custodyBytes, 0o644); err != nil {
+		return CollectResult{}, err
+	}
+	res := CollectResult{Manifest: manifest, Warnings: warnings, CaseDir: opts.CaseDir, EvidenceDir: evidenceDir, CustodyChain: chainHead, CustodyEntries: len(custody)}
+	if strings.TrimSpace(opts.SignKey) != "" {
+		sig, err := SignCustody(opts.CaseDir, opts.SignKey, "", opts.Now().UTC())
+		if err != nil {
+			return CollectResult{}, fmt.Errorf("sign custody log: %w", err)
+		}
+		res.CustodySig = &sig
+	}
+	return res, nil
 }
 
 func copyAndHash(src, dest string) (string, int64, error) {

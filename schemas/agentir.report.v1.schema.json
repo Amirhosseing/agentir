@@ -87,7 +87,33 @@
         "verified": {"type": "boolean"},
         "signature_verified": {"type": "boolean"},
         "signature": {"$ref": "#/$defs/signature"},
+        "custody_chain": {"$ref": "#/$defs/custodyChain"},
+        "custody_signature": {"$ref": "#/$defs/custodySignatureCheck"},
         "manifest": {"$ref": "#/$defs/manifest"}
+      }
+    },
+    "custodyChain": {
+      "type": "object",
+      "description": "Per-entry hash chain validation of custody.jsonl (additive, v0.7.0).",
+      "required": ["status", "entries"],
+      "properties": {
+        "status": {"type": "string", "enum": ["valid", "invalid", "unchained"]},
+        "entries": {"type": "integer", "minimum": 0},
+        "head": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "error": {"type": "string"}
+      }
+    },
+    "custodySignatureCheck": {
+      "type": "object",
+      "description": "Detached Ed25519 custody log signature check result (additive, v0.7.0).",
+      "required": ["status", "verified"],
+      "properties": {
+        "status": {"type": "string", "enum": ["valid", "invalid", "absent"]},
+        "verified": {"type": "boolean"},
+        "key_id": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+        "signed_at": {"type": "string", "format": "date-time"},
+        "chain_head": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "error": {"type": "string"}
       }
     },
     "signature": {
@@ -148,10 +174,11 @@
     },
     "finding": {
       "type": "object",
+      "description": "One finding. Built-in rules use rule_id IR-NNN; user-supplied Sigma-lite rules use SIGMA-<rule id> and YARA-lite rules use YARA-<rule name> (additive, v0.7.0).",
       "required": ["id", "rule_id", "title", "severity", "summary", "evidence", "event_ids"],
       "properties": {
-        "id": {"type": "string", "pattern": "^IR-[0-9]{3}-[0-9a-f]{8}$"},
-        "rule_id": {"type": "string", "pattern": "^IR-[0-9]{3}$"},
+        "id": {"type": "string", "pattern": "^(?:IR-[0-9]{3}|SIGMA-[A-Za-z0-9._-]{1,64}|YARA-[A-Za-z0-9_]{1,64})-[0-9a-f]{8}$"},
+        "rule_id": {"type": "string", "pattern": "^(?:IR-[0-9]{3}|SIGMA-[A-Za-z0-9._-]{1,64}|YARA-[A-Za-z0-9_]{1,64})$"},
         "title": {"type": "string"},
         "severity": {"$ref": "#/$defs/severity"},
         "session_id": {"type": "string"},
@@ -167,7 +194,12 @@
           "type": "array",
           "items": {"type": "string"}
         },
-        "recommendation": {"type": "string"}
+        "recommendation": {"type": "string"},
+        "source": {
+          "type": "string",
+          "enum": ["builtin", "sigma", "yara"],
+          "description": "Rule source: omitted or builtin for IR-NNN rules, sigma for user Sigma-lite rules, yara for YARA-lite content matches (additive, v0.7.0)."
+        }
       }
     },
     "event": {

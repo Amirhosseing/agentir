@@ -1,0 +1,25 @@
+title: Agent read cloud credentials or private key
+id: agent-cred-access-001
+status: experimental
+description: A command or file read touched a credential store (.aws/credentials, .ssh private keys, .env, .pem/.key files).
+author: agentir examples
+level: high
+tags:
+  - attack.credential_access
+  - attack.t1552.001
+logsource:
+  product: ai-agent
+  category: timeline
+detection:
+  read_credential_file:
+    event_type: file_read
+    file_path|endswith:
+      - .aws/credentials
+      - .ssh/id_rsa
+      - .env
+  cat_credential:
+    event_type: command
+    command|contains|all:
+      - cat
+      - .aws/credentials
+  condition: read_credential_file or cat_credential

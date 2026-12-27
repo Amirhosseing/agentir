@@ -19,6 +19,7 @@ type htmlFinding struct {
 	EventIDs       string
 	Tags           []string
 	Recommendation string
+	Source         string
 	Search         string
 }
 
@@ -151,7 +152,7 @@ footer { margin-top:32px; color:var(--muted); font-size:12px; border-top:1px sol
 {{range .Items}}
 <article class="finding {{.Severity}}" data-finding="1" data-severity="{{.Severity}}" data-agent="{{.Agent}}" data-text="{{.Search}}">
   <h3><span class="id">{{.RuleID}}</span>{{.Title}}</h3>
-  <div class="fid">finding id: {{.ID}}</div>
+  <div class="fid">finding id: {{.ID}}{{if .Source}} · source: {{.Source}}{{end}}</div>
   <div class="meta">
     <span>session: {{.SessionID}}</span>
     <span>agent: {{.Agent}}</span>
@@ -272,7 +273,7 @@ func RenderHTML(r Report) (string, error) {
 	for _, f := range r.Findings {
 		search := strings.ToLower(strings.Join([]string{
 			f.ID, f.RuleID, f.Title, f.Severity, f.SessionID, f.Agent, f.Timestamp,
-			f.Summary, f.Evidence, strings.Join(f.EventIDs, " "), strings.Join(f.Tags, " "),
+			f.Summary, f.Evidence, strings.Join(f.EventIDs, " "), strings.Join(f.Tags, " "), f.Source,
 		}, " "))
 		data.Items = append(data.Items, htmlFinding{
 			ID:             f.ID,
@@ -287,6 +288,7 @@ func RenderHTML(r Report) (string, error) {
 			EventIDs:       strings.Join(f.EventIDs, ", "),
 			Tags:           f.Tags,
 			Recommendation: f.Recommendation,
+			Source:         f.Source,
 			Search:         search,
 		})
 	}

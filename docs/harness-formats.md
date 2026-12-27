@@ -181,10 +181,13 @@ Input: PSReadLine `ConsoleHost_history.txt` (Windows PowerShell 5.x `%APPDATA%\M
 
 ## Windows event logs — `winevent`
 
-Accepted exports (auto-detected, or `--format winevent`; aliases `winlog`, `windows-eventlog`, `eventlog`, `windows`):
+Accepted exports (auto-detected, or `--format winevent`; aliases `winlog`, `windows-eventlog`, `eventlog`, `windows`; binary logs also accept `--format evtx`):
 
 - JSON: `wevtutil qe … /f:json` (`{"Event":{"System":{…},"EventData":{"Data":[…]}}}`), PowerShell `Get-WinEvent | ConvertTo-Json` (`TimeCreated`, `Id`, `ProviderName`, `LogName`, `Computer`, `Message`, `Properties`), wrapped `{"Events":[…]}`, arrays or JSONL.
 - XML: `wevtutil qe … /f:xml` / exported `<Events><Event>…</Event></Events>` or standalone `<Event>` documents, UTF-8 (with or without BOM) or UTF-16 with BOM. XML namespaces are ignored.
+- Binary `.evtx` (v0.7.0): native Windows Event Log files. Auto-detected from the `ElfFile\0` file magic (raw files, `.evtx` files discovered in a raw directory, and artifacts collected with `--source`), or forced with `--format evtx` / `--format winevent`. `internal/trace/evtx.go` (standard library only) parses the ELFF file header, 64 KiB `ElfChnk\0` chunks, event records (`0x2a2a0000` signature, size trailer), and BinXML template instances with resident or chunk-cached template definitions, normal/conditional substitutions, inline values and the common value types (UTF-16LE/ANSI strings, signed/unsigned integers, floats, booleans, binary, GUID, FILETIME, SYSTEMTIME, SID, hex32/hex64, nested BinXML, string arrays). Each record is rendered to an XML `<Event>` document and fed through the same mapping as XML exports below, so EventID, Provider, TimeCreated, Computer, EventData fields and UserData behave identically.
+
+**`.evtx` limits:** CRC32 checksums (file header, chunk header, chunk data) are **not** validated; corrupt records or chunks are skipped with warnings and there is no E6-style chunk/CRC recovery — a chunk whose `ElfChnk\0` magic is wrong stops the chunk scan. Only the BinXML token subset needed for `Event`/`System`/`EventData`/`UserData` rendering is implemented (open/close elements, attributes, values, substitutions, CDATA, character/entity references); unknown tokens produce a per-chunk warning. The rendered XML only includes elements the event parser consumes. Records must be well-formed (record size trailer must match). Files without a valid 64 KiB chunk produce a warning and no events. Non-UTF-16 string data is decoded as Latin-1 bytes.
 
 Field extraction:
 
@@ -204,7 +207,7 @@ Mapping:
 | PowerShell engine start (provider contains PowerShell, event 400/600/403) | `session_start` with `content` |
 | Any other record | `win_event` with `content` = message or compact `EventID=… Provider=… Channel=… key=value…` data summary; `tool` = provider |
 
-`session_id` is `winevent:<Computer>` so commands from one machine correlate as one session (e.g. IR-002 sequence correlation); events without a computer use `winevent:<source>`. Positional `Properties`/`Data` arrays are mapped for Sysmon 1 (`Image` index 4, `CommandLine` 10, `CurrentDirectory` 11, `User` 12), Security 4688 (`NewProcessName` 5, `CommandLine` 8, `SubjectUserName` 1), PowerShell 4104/4103 (`ScriptBlockText` 2, `ScriptBlockId` 3, `Path` 4) and PowerShell 400/600. Named data is always preferred. Binary `.evtx` files are not parsed.
+`session_id` is `winevent:<Computer>` so commands from one machine correlate as one session (e.g. IR-002 sequence correlation); events without a computer use `winevent:<source>`. Positional `Properties`/`Data` arrays are mapped for Sysmon 1 (`Image` index 4, `CommandLine` 10, `CurrentDirectory` 11, `User` 12), Security 4688 (`NewProcessName` 5, `CommandLine` 8, `SubjectUserName` 1), PowerShell 4104/4103 (`ScriptBlockText` 2, `ScriptBlockId` 3, `Path` 4) and PowerShell 400/600. Named data is always preferred. Binary `.evtx` files are parsed since v0.7.0 (see above).
 
 ## Generic — `generic`
 
@@ -238,12 +241,13 @@ Example:
 `--format auto` (default) detects each file independently:
 
 - Path-based Windows PowerShell history: basename `ConsoleHost_history.txt` or path containing `psreadline` → `powershell`.
+- Binary Windows Event Log files (first 8 bytes `ElfFile\0`) → `winevent` (`.evtx` parser).
 - Windows event log XML (`<Event>`/`<Events>` with `EventData`/`System`/`Provider`/win event namespace) → `winevent`.
 - Content that is one JSON document: Copilot event shapes, OTLP trace/log shapes (`resourceSpans`/`resourceLogs`/spans/log records), Windows event JSON (`Event`+`System`/`EventData`, `Events`, or `Id`+`ProviderName`/`LogName`/`TimeCreated`), Claude line (message + type/sessionId), Codex line (payload + known type), OpenCode (`info`+`parts` / messages with `info`), Gemini (messages with user/gemini/model types or `toolCalls`), otherwise generic. Arrays inspect the first element for Copilot/OTel/Windows shapes.
 - JSONL: the first line is checked for Copilot/OTel/Windows shapes; otherwise up to 50 non-empty lines are sampled and the dominant signal wins; ties favor the earlier detector in the order Codex, Claude, OpenCode, Gemini, then generic.
 - Case collections use the manifest `harness` hint for session/custom artifacts unless `--format` is explicitly set.
 
-When detection is wrong or ambiguous, pass `--format claude|codex|opencode|gemini|cursor|copilot|otel|powershell|winevent|generic`. Inspect normalized output with `agentir analyze <target> --out json --fail-on none` and check `timeline[].agent` and warnings.
+When detection is wrong or ambiguous, pass `--format claude|codex|opencode|gemini|cursor|copilot|otel|powershell|winevent|evtx|generic`. Inspect normalized output with `agentir analyze <target> --out json --fail-on none` and check `timeline[].agent` and warnings.
 
 ## Adding a harness
 

@@ -48,7 +48,9 @@ type Artifact struct {
 	MergedFrom       []string `json:"merged_from,omitempty"`
 }
 
-// CustodyEntry is one line in the append-only custody log.
+// CustodyEntry is one line in the append-only custody log. Since v0.7.0 each
+// entry is linked to the previous one with PrevHash/Hash (additive fields;
+// legacy logs without them are reported as "unchained").
 type CustodyEntry struct {
 	Seq          int    `json:"seq"`
 	Time         string `json:"time"`
@@ -58,6 +60,8 @@ type CustodyEntry struct {
 	SHA256       string `json:"sha256,omitempty"`
 	Actor        string `json:"actor,omitempty"`
 	Note         string `json:"note,omitempty"`
+	PrevHash     string `json:"prev_hash,omitempty"`
+	Hash         string `json:"hash,omitempty"`
 }
 
 // ManifestPath returns <caseDir>/manifest.json.

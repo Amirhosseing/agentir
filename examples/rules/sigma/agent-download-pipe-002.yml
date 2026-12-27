@@ -1,0 +1,24 @@
+title: Agent downloaded and piped a script to a shell
+id: agent-download-pipe-002
+status: experimental
+description: A shell command combined curl/wget with a pipe into sh/bash or iex.
+author: agentir examples
+level: critical
+tags:
+  - attack.execution
+  - attack.t1059.004
+logsource:
+  product: ai-agent
+  category: timeline
+detection:
+  download:
+    event_type: command
+    command|contains:
+      - curl
+      - wget
+  pipe:
+    command|contains:
+      - '| bash'
+      - '| sh'
+      - '| iex'
+  condition: download and pipe

@@ -104,6 +104,40 @@ func TestDemoReportRejectsInvalidVariants(t *testing.T) {
 			mutate: func(d map[string]any) { firstFinding(d)["event_ids"] = []any{"not-an-event"} },
 			want:   "pattern",
 		},
+		{
+			name:   "unknown finding source enum",
+			mutate: func(d map[string]any) { firstFinding(d)["source"] = "custom" },
+			want:   "enum",
+		},
+		{
+			name:   "sigma rule id with bad characters",
+			mutate: func(d map[string]any) { firstFinding(d)["rule_id"] = "SIGMA-bad id!" },
+			want:   "pattern",
+		},
+		{
+			name: "invalid custody signature status rejected",
+			mutate: func(d map[string]any) {
+				c := d["case"].(map[string]any)
+				c["custody_signature"] = map[string]any{"status": "broken", "verified": false}
+			},
+			want: "enum",
+		},
+		{
+			name: "invalid custody chain status rejected",
+			mutate: func(d map[string]any) {
+				c := d["case"].(map[string]any)
+				c["custody_chain"] = map[string]any{"status": "missing", "entries": float64(1)}
+			},
+			want: "enum",
+		},
+		{
+			name: "invalid custody chain head pattern",
+			mutate: func(d map[string]any) {
+				c := d["case"].(map[string]any)
+				c["custody_chain"] = map[string]any{"status": "valid", "entries": float64(1), "head": "short"}
+			},
+			want: "pattern",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -115,6 +149,69 @@ func TestDemoReportRejectsInvalidVariants(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestDemoReportAcceptsAdditiveV070Fields(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(map[string]any)
+	}{
+		{
+			name: "sigma finding source and rule id",
+			mutate: func(d map[string]any) {
+				f := firstFinding(d)
+				f["source"] = "sigma"
+				f["rule_id"] = "SIGMA-agent-cred-access-001"
+				f["id"] = "SIGMA-agent-cred-access-001-0123abcd"
+			},
+		},
+		{
+			name: "yara finding source and rule id with empty event_ids",
+			mutate: func(d map[string]any) {
+				f := firstFinding(d)
+				f["source"] = "yara"
+				f["rule_id"] = "YARA-exfil_domain_beacon"
+				f["id"] = "YARA-exfil_domain_beacon-0123abcd"
+				f["event_ids"] = []any{}
+			},
+		},
+		{
+			name:   "builtin source",
+			mutate: func(d map[string]any) { firstFinding(d)["source"] = "builtin" },
+		},
+		{
+			name: "valid custody chain and signature",
+			mutate: func(d map[string]any) {
+				c := d["case"].(map[string]any)
+				c["custody_chain"] = map[string]any{"status": "valid", "entries": float64(13), "head": strings.Repeat("a", 64)}
+				c["custody_signature"] = map[string]any{"status": "valid", "verified": true, "key_id": "0123456789abcdef", "signed_at": "2026-12-17T00:00:00Z", "chain_head": strings.Repeat("a", 64)}
+			},
+		},
+		{
+			name: "absent custody signature and unchained legacy log",
+			mutate: func(d map[string]any) {
+				c := d["case"].(map[string]any)
+				c["custody_chain"] = map[string]any{"status": "unchained", "entries": float64(13)}
+				c["custody_signature"] = map[string]any{"status": "absent", "verified": false, "error": "no custody.jsonl.sig in case directory"}
+			},
+		},
+		{
+			name: "invalid custody signature with error message",
+			mutate: func(d map[string]any) {
+				c := d["case"].(map[string]any)
+				c["custody_signature"] = map[string]any{"status": "invalid", "verified": false, "error": "custody.jsonl sha256 does not match signed digest"}
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := loadFixture(t)
+			tc.mutate(doc)
+			if err := validateDoc(t, doc); err != nil {
+				t.Fatalf("valid v0.7.0 document rejected: %v", err)
 			}
 		})
 	}

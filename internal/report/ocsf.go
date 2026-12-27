@@ -108,6 +108,9 @@ func RenderOCSF(r Report) (string, error) {
 		}
 		item.Evidences = []ocsfEvidence{{Data: data}}
 		unmapped := map[string]any{"rule_id": f.RuleID}
+		if f.Source != "" {
+			unmapped["source"] = f.Source
+		}
 		if f.Timestamp != "" {
 			unmapped["source_timestamp"] = f.Timestamp
 		}

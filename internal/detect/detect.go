@@ -37,6 +37,10 @@ type Finding struct {
 	EventIDs       []string `json:"event_ids"`
 	Tags           []string `json:"tags,omitempty"`
 	Recommendation string   `json:"recommendation,omitempty"`
+	// Source identifies where the finding came from: "builtin" (or empty for
+	// backwards compatibility) for the built-in IR-NNN rules, "sigma" for
+	// user-supplied Sigma-lite rules (additive, v0.7.0).
+	Source string `json:"source,omitempty"`
 }
 
 var rules = []Rule{
@@ -307,9 +311,20 @@ func Analyze(events []trace.Event) []Finding {
 		}
 	}
 	out = append(out, sequenceCredExfil(events, byID["IR-002"])...)
-	// Deduplicate by ID and sort deterministically.
+	return finalizeFindings(out)
+}
+
+// Finalize deduplicates and deterministically sorts findings from mixed
+// sources (built-in, Sigma-lite, YARA-lite).
+func Finalize(findings []Finding) []Finding {
+	return finalizeFindings(findings)
+}
+
+// finalizeFindings deduplicates findings by ID and sorts them deterministically
+// (severity descending, timestamp, rule ID, finding ID).
+func finalizeFindings(out []Finding) []Finding {
 	seen := map[string]bool{}
-	uniq := out[:0]
+	uniq := make([]Finding, 0, len(out))
 	for _, f := range out {
 		if seen[f.ID] {
 			continue

@@ -1,11 +1,16 @@
 {
   "schema": "agentir.report/v1",
   "tool": "agentir",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "target": "cases/demo",
   "case": {
     "case_dir": "cases/demo",
     "verified": true,
+    "custody_chain": {
+      "status": "valid",
+      "entries": 13,
+      "head": "b8ad5276acc53e1eaf3bf04697ab76fa4775ac492105bf2081e3a11f5a7f5813"
+    },
     "manifest": {
       "schema": "agentir.case/v1",
       "created_at": "2026-12-17T00:00:00Z",

@@ -1,0 +1,18 @@
+title: Suspicious MCP server argument referencing metadata endpoint
+id: agent-mcp-metadata-003
+status: experimental
+description: Any MCP tool call whose arguments or URL mention the cloud instance metadata service.
+author: agentir examples
+level: critical
+tags:
+  - attack.credential_access
+logsource:
+  product: ai-agent
+  category: mcp
+detection:
+  selection:
+    event_type: mcp_call
+    arguments|contains:
+      - 169.254.169.254
+      - metadata.google.internal
+  condition: selection
